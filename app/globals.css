@@ -25,6 +25,7 @@ select{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--
 .btns{display:flex;flex-wrap:wrap;gap:8px}
 .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
 .btn.pri{background:var(--edge);border-color:var(--edge);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 .sync{font-size:13px;color:var(--mute)}
 .sync:empty{display:none}
 .msg{font-size:14px;color:var(--edge);min-height:1.2em;margin-top:6px}

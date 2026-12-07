@@ -73,3 +73,35 @@ test("eachLimit: visits every item, never more than the limit at once", async ()
   assert.deepEqual(seen.sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   await eachLimit([], 6, () => assert.fail());
 });
+
+test("finish: its own event, never grouped, and re-finishing needs a change first", async () => {
+  const fs = await import("node:fs");
+  const { CreateSplit } = await import("../lib/schema.js");
+  const { buildSplit, applyOps, PatchError } = await import("../lib/patch.js");
+  const { describeChanges, historyEntries, appendHistory, groupHistory, FINISHED } = await import("../lib/history.js");
+  let s = buildSplit(CreateSplit.parse(JSON.parse(fs.readFileSync(new URL("../fixtures/costco-2026-12-06.json", import.meta.url), "utf8"))));
+  s.history = [{ at: "2026-01-01T00:00:00.000Z", version: 1, via: "web", changes: ["Created"] }];
+  let t = 0;
+  const write = (ops) => {
+    const now = new Date(Date.UTC(2026, 0, 1, 0, 0, (t += 5)));
+    const next = applyOps(s, ops, now);
+    next.history = appendHistory(s.history, ...historyEntries(now.toISOString(), s.history.at(-1).version + 1, "web", describeChanges(s, next)));
+    s = next;
+  };
+  const item = s.items[0].id;
+
+  // Edit + finish in one write: two entries, the finish last.
+  write([{ op: "update_item", id: item, fields: { note: "a" } }, { op: "mark_finished" }]);
+  assert.deepEqual(s.history.slice(-2).map((e) => e.changes.includes(FINISHED)), [false, true]);
+  // Finishing again with nothing changed is refused; with a change first (same batch or earlier) it's allowed.
+  assert.throws(() => write([{ op: "mark_finished" }]), (e) => e instanceof PatchError && e.code === "no_changes");
+  write([{ op: "update_item", id: item, fields: { note: "b" } }]);
+  write([{ op: "mark_finished" }]);
+  assert.throws(() => write([{ op: "mark_finished" }]), PatchError);
+  write([{ op: "update_item", id: item, fields: { note: "c" } }, { op: "mark_finished" }]);
+  assert.equal(s.history.filter((e) => e.changes.includes(FINISHED)).length, 3);
+  // All within 60 s from one source, yet every finish stands alone.
+  const groups = groupHistory(s.history);
+  for (const g of groups) if (g.some((e) => e.changes.includes(FINISHED))) assert.equal(g.length, 1);
+  assert.deepEqual(groups.map((g) => g.length), [1, 1, 1, 1, 1, 2]); // newest first; "Created" and the first edit group
+});

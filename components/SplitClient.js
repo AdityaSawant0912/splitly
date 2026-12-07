@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ADJUSTMENT, computeSplit, formatMoney } from "@/lib/calc";
 import { applyOps } from "@/lib/patch";
 import { summaryText } from "@/lib/summary";
-import { appendHistory, describeChanges, historyEntry } from "@/lib/history";
+import { appendHistory, describeChanges, finishedUnchanged, historyEntries } from "@/lib/history";
 import { remember } from "@/lib/recent";
 import useTwoTap from "./useTwoTap";
 import PeopleList, { TotalsStrip } from "./PeopleList";
@@ -128,7 +128,7 @@ export default function SplitClient({ initial }) {
       const now = new Date();
       const next = applyOps(split, ops, now);
       const changes = describeChanges(split, next);
-      if (changes.length) next.history = appendHistory(split.history, historyEntry(now.toISOString(), version + 1, "web", changes));
+      if (changes.length) next.history = appendHistory(split.history, ...historyEntries(now.toISOString(), version + 1, "web", changes));
       base.current = { ...base.current, version: version + 1, split: next };
       return refresh();
     }
@@ -173,6 +173,8 @@ export default function SplitClient({ initial }) {
 
   const S = withPending(base.current.split, pending.current);
   const C = computeSplit(S);
+  // Finishing again needs a change since the last finish, saved or still pending.
+  const canFinish = !finishedUnchanged(base.current.split) || describeChanges(base.current.split, S).length > 0;
   const f = (c) => formatMoney(c, S.currency);
   const members = S.members;
   const n = members.length;
@@ -311,6 +313,8 @@ export default function SplitClient({ initial }) {
               <button
                 className="btn"
                 id="finish"
+                disabled={!canFinish}
+                title={canFinish ? undefined : "Nothing has changed since it was marked finished"}
                 onClick={() => {
                   send({ op: "mark_finished" });
                   setMsg("Marked finished. Later changes still save, and the timeline shows them.");

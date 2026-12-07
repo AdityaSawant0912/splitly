@@ -4,7 +4,7 @@
 // source is one row that opens to show each change. Entries after the latest "Marked finished" are flagged.
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { groupHistory } from "@/lib/history";
+import { FINISHED, groupHistory } from "@/lib/history";
 
 const VIA = { web: "on this page", mcp: "by an agent (MCP)", api: "through the API" };
 const SHOW = 5;
@@ -66,7 +66,7 @@ function Row({ g, latest }) {
         </summary>
         <ol>
           {g.map((e) => (
-            <li key={e.version}>
+            <li key={e.k}>
               <Entry e={e} timeOnly />
             </li>
           ))}
@@ -80,8 +80,9 @@ export default function Timeline({ history }) {
   const [all, setAll] = useState(false);
   const reduce = useReducedMotion();
   if (!history.length) return null;
-  const lastFinish = history.findLastIndex((e) => e.changes.includes("Marked finished"));
-  const groups = groupHistory(history.map((e, k) => ({ ...e, after: lastFinish >= 0 && k > lastFinish, finish: k === lastFinish })));
+  const lastFinish = history.findLastIndex((e) => e.changes.includes(FINISHED));
+  // k: position in the history, a unique key (a write that edits and finishes makes two entries with one version).
+  const groups = groupHistory(history.map((e, k) => ({ ...e, k, after: lastFinish >= 0 && k > lastFinish, finish: e.changes.includes(FINISHED) })));
   const older = groups.length - SHOW;
   return (
     <section className="timeline" aria-labelledby="thead">
@@ -93,7 +94,7 @@ export default function Timeline({ history }) {
       </h2>
       <ol id="timeline">
         {groups.slice(0, SHOW).map((g, k) => (
-          <Row key={g[0].version} g={g} latest={k === 0} />
+          <Row key={g[0].k} g={g} latest={k === 0} />
         ))}
       </ol>
       <AnimatePresence initial={false}>
@@ -107,7 +108,7 @@ export default function Timeline({ history }) {
             transition={{ duration: 0.2 }}
           >
             {groups.slice(SHOW).map((g) => (
-              <Row key={g[0].version} g={g} />
+              <Row key={g[0].k} g={g} />
             ))}
           </motion.ol>
         )}
