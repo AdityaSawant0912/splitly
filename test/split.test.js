@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { itemTotals, defaultWeights, split, money } from "../src/split.js";
+import costco from "../src/receipts/costco-1206.js";
+
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+
+test("reference receipt totals", () => {
+  const t = itemTotals(costco);
+  assert.equal(t.taxBase, 183.23);
+  assert.equal(t.subtotal, 302.32);
+  assert.equal(t.tax, 16.03);
+  assert.equal(t.receiptTotal, 318.35);
+  assert.equal(t.grandTotal, 389.35);
+  assert.equal(t.extras.length, 1);
+});
+
+test("item taxes sum to receipt tax", () => {
+  const taxes = sum(itemTotals(costco).items.map((i) => i.tax));
+  assert.ok(Math.abs(taxes - 16.03) < 0.005);
+});
+
+test("default weights split exactly five ways", () => {
+  const r = split(costco, defaultWeights(costco));
+  assert.equal(sum(r.cents), 38935);
+  assert.deepEqual(r.cents, [7787, 7787, 7787, 7787, 7787]);
+  assert.deepEqual(r.counts, [18, 18, 18, 18, 18]);
+  assert.equal(r.unassigned, 0);
+  assert.ok(r.labels[0].includes("Tide Pods (1/5)"));
+});
+
+test("removing a person splits the item among the rest", () => {
+  const w = defaultWeights(costco);
+  w.mem = [0, 1, 1, 1, 1];
+  const r = split(costco, w);
+  assert.equal(sum(r.cents), 38935);
+  assert.equal(r.counts[0], 17);
+  assert.equal(r.cents[0], 7787 - 1420); // loses his $14.20 fifth
+  assert.equal(r.cents[1] - r.cents[0], 1775); // others pay $17.75 quarter on top of the shared rest
+  assert.ok(r.labels[1].includes("Membership fee (1/4)"));
+});
+
+test("uneven and solo labels", () => {
+  const w = defaultWeights(costco);
+  w.tira = [2, 1, 0, 0, 0];
+  w.pine = [0, 0, 3, 0, 0];
+  const r = split(costco, w);
+  assert.ok(r.labels[0].includes("Tiramisu (2/3)"));
+  assert.ok(r.labels[1].includes("Tiramisu (1/3)"));
+  assert.ok(r.labels[2].includes("Pineapple"));
+  assert.equal(sum(r.cents), 38935);
+});
+
+test("nobody on an item makes it unassigned", () => {
+  const w = defaultWeights(costco);
+  w.mem = [0, 0, 0, 0, 0];
+  const r = split(costco, w);
+  assert.equal(r.unassigned, 71);
+  assert.equal(sum(r.cents), 38935 - 7100);
+});
+
+test("cents always add up exactly (random weights)", () => {
+  let seed = 42;
+  const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let run = 0; run < 500; run++) {
+    const w = Object.fromEntries(costco.items.map((i) => [i.id, costco.people.map(() => Math.floor(rand() * 4))]));
+    const r = split(costco, w);
+    assert.equal(sum(r.cents), Math.round((389.35 - r.unassigned) * 100), `run ${run}`);
+    r.cents.forEach((c) => assert.ok(c >= 0));
+  }
+});
+
+test("missing weights default to everyone", () => {
+  assert.deepEqual(split(costco, {}).cents, split(costco, defaultWeights(costco)).cents);
+});
+
+test("bad input throws", () => {
+  assert.throws(() => split(costco, { nv: [1, 1] }), /Bad weights/);
+  assert.throws(() => split(costco, { nv: [1, 1, 1, 1, -1] }), /Bad weights/);
+  assert.throws(() => itemTotals({ people: [], tax: 1, items: [{ id: "a", name: "A", price: 1 }] }), /no taxable/);
+});
+
+test("no tax field means zero tax", () => {
+  const t = itemTotals({ people: [], items: [{ id: "a", name: "A", price: 5, taxable: true }] });
+  assert.equal(t.items[0].total, 5);
+  assert.equal(t.grandTotal, 5);
+});
+
+test("taxable extra does not take receipt tax", () => {
+  const r = { ...costco, items: costco.items.map((i) => (i.extra ? { ...i, taxable: true } : i)) };
+  const t = itemTotals(r);
+  assert.equal(t.taxBase, 183.23);
+  assert.equal(t.grandTotal, 389.35);
+});
+
+test("negative item total throws", () => {
+  assert.throws(() => itemTotals({ people: [], items: [{ id: "a", name: "A", price: 1, coupon: 2 }] }), /negative/);
+});
+
+test("money formats dollars", () => {
+  assert.equal(money(77.87), "$77.87");
+  assert.equal(money(0), "$0.00");
+});
