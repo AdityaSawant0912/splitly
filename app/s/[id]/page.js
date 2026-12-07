@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { getDb } from "@/lib/db";
 import { getSplit } from "@/lib/splits";
 import { computeSplit, formatMoney } from "@/lib/calc";
@@ -27,6 +27,7 @@ export async function generateMetadata({ params }) {
 
 export default async function SplitPage({ params }) {
   const view = await load((await params).id);
-  if (!view) notFound();
+  if (!view) redirect("/?m=missing"); // home explains it
+
   return <SplitClient key={view.id} initial={view} />;
 }
