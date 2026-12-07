@@ -20,6 +20,9 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+// DB name comes from the URI path; tolerate a trailing slash (".../splitly/"), which the driver keeps.
+export const receiptsCollection = (client) => client.db(client.options.dbName.replace(/\/+$/, "") || "splitly").collection("receipts");
+
 // receipts: a MongoDB collection (or anything with findOne/updateOne), null when no DB is configured.
 export function handler({ receipts, root: rootDir }) {
   const root = resolve(rootDir);
@@ -87,9 +90,9 @@ if (import.meta.main) {
     // Fail fast per request, and don't take the static app down if the DB is unreachable at boot:
     // the driver connects lazily and retries on each operation.
     const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
-    receipts = client.db().collection("receipts"); // db name comes from the URI path
+    receipts = receiptsCollection(client);
     client.connect().then(
-      () => console.log(`MongoDB connected (db: ${client.db().databaseName})`),
+      () => console.log(`MongoDB connected (db: ${receipts.dbName})`),
       (err) => console.error(`MongoDB unreachable, sharing will fail until it is: ${err.code || err.message}`),
     );
   } else console.log("No MONGODB_URI: sharing disabled, local-only");

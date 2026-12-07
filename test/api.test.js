@@ -2,7 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { handler } from "../serve.js";
+import { handler, receiptsCollection } from "../serve.js";
 import costco from "../src/receipts/costco-1206.js";
 
 const newId = () => randomBytes(16).toString("base64url"); // 22 chars
@@ -61,7 +61,8 @@ test("live MongoDB round-trip", { skip: !process.env.MONGODB_URI && "MONGODB_URI
   const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
   await client.connect();
   after(() => client.close());
-  const receipts = client.db().collection("receipts");
+  const receipts = receiptsCollection(client);
+  assert.ok(!receipts.dbName.includes("/"));
   const req = await serve(receipts);
   const id = "test-" + newId();
   try {
