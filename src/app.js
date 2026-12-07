@@ -60,7 +60,8 @@ function sanitize(s) {
       if (Number.isInteger(x) && x >= 0 && x <= MAX_SHARES) (w[itemId] ??= {})[pid] = x;
   const payer = receipt.people.some((p) => p.id === s.payer) ? s.payer : receipt.people[0]?.id;
   const mode = s.mode === "edit" || validate(receipt).length ? "edit" : "split";
-  return { receipt, w, payer, mode };
+  const share = typeof s.share === "string" && SHARE_ID.test(s.share) ? s.share : null;
+  return { receipt, w, payer, mode, share };
 }
 
 function load() {
@@ -70,11 +71,67 @@ function load() {
     return demoState();
   }
 }
-const save = () => {
+const saveLocal = () => {
   try {
     localStorage.setItem(KEY, JSON.stringify(S));
   } catch {}
 };
+const save = () => {
+  saveLocal();
+  if (S.share) schedulePush();
+};
+
+// ---------- sharing (PRD 005) ----------
+// The share id is the only key to a shared receipt, so it must be unguessable: 128 random bits.
+const SHARE_ID = /^[A-Za-z0-9_-]{22,64}$/;
+const newShareId = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const api = (id) => `api/receipts/${encodeURIComponent(id)}`;
+const setSync = (t) => ($("sync").textContent = t);
+let pushTimer = 0;
+let pushChain = Promise.resolve(true);
+
+// One PUT at a time, in order, so an older state can never land after a newer one.
+function push() {
+  clearTimeout(pushTimer);
+  pushTimer = 0;
+  return (pushChain = pushChain.then(sendState));
+}
+async function sendState() {
+  try {
+    const res = await fetch(api(S.share), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(S) });
+    if (!res.ok) throw new Error(res.status);
+    setSync("Saved");
+    return true;
+  } catch {
+    setSync("Not saved — check your connection");
+    return false;
+  }
+}
+function schedulePush() {
+  clearTimeout(pushTimer);
+  setSync("Saving…");
+  pushTimer = setTimeout(push, 500);
+}
+// Don't lose the last edit when the tab closes mid-debounce.
+addEventListener("pagehide", () => {
+  if (pushTimer) fetch(api(S.share), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(S), keepalive: true });
+});
+
+async function loadShared(id) {
+  try {
+    const res = await fetch(api(id));
+    if (!res.ok) throw new Error(res.status);
+    const next = sanitize({ ...(await res.json()).data, share: id, mode: "split" });
+    if (!next) throw new Error("bad data");
+    S = next;
+    open.clear();
+    renderAll();
+    saveLocal(); // not save(): re-uploading what we just fetched could clobber a newer edit
+    setSync("Shared — changes save for everyone with the link");
+  } catch {
+    setSync("Couldn't open that shared receipt — showing your local copy");
+  }
+}
 
 let S = load();
 const open = new Set(); // items with the Uneven panel open
@@ -226,11 +283,10 @@ $("payer").onchange = (e) => {
   save();
 };
 
-$("copy").onclick = async () => {
-  const text = summary({ ...R(), title: R().title.trim() || "Receipt" }, S.w, payerIndex());
+async function copyText(text, okMsg) {
   try {
     await navigator.clipboard.writeText(text);
-    $("msg").textContent = "Copied — paste it in the group chat.";
+    $("msg").textContent = okMsg;
     $("fallback").hidden = true;
   } catch {
     $("fallback").value = text;
@@ -238,6 +294,22 @@ $("copy").onclick = async () => {
     $("fallback").select();
     $("msg").textContent = "Copy was blocked here, so select the text below and copy it.";
   }
+}
+
+$("copy").onclick = () =>
+  copyText(summary({ ...R(), title: R().title.trim() || "Receipt" }, S.w, payerIndex()), "Copied — paste it in the group chat.");
+
+$("share").onclick = async () => {
+  const fresh = !S.share;
+  if (fresh) S.share = newShareId();
+  if (!(await push())) {
+    if (fresh) S.share = null;
+    $("msg").textContent = "Couldn't create a share link — sharing needs the server's database.";
+    return;
+  }
+  saveLocal(); // push() just uploaded it
+  history.replaceState(null, "", "?r=" + S.share);
+  await copyText(location.href, "Link copied — anyone with it can see and edit this split.");
 };
 
 // Two-tap confirm: first tap arms the button for 3 s, second tap runs the action.
@@ -409,7 +481,9 @@ function replaceReceipt(act, armedLabel, next) {
   btn.addEventListener(
     "click",
     twoTap(btn, armedLabel, () => {
-      S = next();
+      S = next(); // new receipt: not shared
+      history.replaceState(null, "", location.pathname);
+      setSync("");
       open.clear();
       renderAll();
       save();
@@ -453,3 +527,9 @@ function renderAll() {
 }
 
 renderAll();
+const sharedId = new URLSearchParams(location.search).get("r");
+if (sharedId && SHARE_ID.test(sharedId)) loadShared(sharedId);
+else if (S.share) {
+  history.replaceState(null, "", "?r=" + S.share);
+  setSync("Shared — changes save for everyone with the link");
+}

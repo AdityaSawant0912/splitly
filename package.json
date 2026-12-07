@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "start": "node serve.js"
+    "test": "node --env-file-if-exists=.env --test",
+    "start": "node --env-file-if-exists=.env serve.js"
+  },
+  "dependencies": {
+    "mongodb": "^7.10.0"
   }
 }
