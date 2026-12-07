@@ -1,4 +1,4 @@
-import { itemTotals, defaultWeights, split, money as f } from "./split.js";
+import { itemTotals, defaultWeights, split, summary, money as f } from "./split.js";
 import receipt from "./receipts/costco-1206.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,11 +13,14 @@ const T = itemTotals(receipt);
 
 const validW = (w) => Array.isArray(w) && w.length === n && w.every((x) => Number.isInteger(x) && x >= 0 && x <= MAX_SHARES);
 
+const fresh = () => ({ w: defaultWeights(receipt), payer: receipt.payer ?? 0 });
+
 function load() {
-  const S = { w: defaultWeights(receipt) };
+  const S = fresh();
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     for (const i of receipt.items) if (validW(s?.w?.[i.id])) S.w[i.id] = s.w[i.id];
+    if (Number.isInteger(s?.payer) && s.payer >= 0 && s.payer < n) S.payer = s.payer;
   } catch {}
   return S;
 }
@@ -97,6 +100,11 @@ function renderTotals() {
     r.unassigned > 0
       ? `<span class="bad">${f(r.unassigned)} not assigned to anyone</span><span>Assigned: ${f(assigned)} of ${f(T.grandTotal)}</span>`
       : `<span class="ok">Adds up to ${f(assigned)}</span><span>${T.extras.length ? "receipt + extras" : "receipt total"}</span>`;
+  const paid = esc(people[S.payer].name);
+  $("owes").innerHTML =
+    people
+      .map((p, k) => (k === S.payer || !r.cents[k] ? "" : `<li><span>${esc(p.name)} owes ${paid}</span><span class="mono">${f(amt[k])}</span></li>`))
+      .join("") || `<li><span>Nobody owes ${paid} anything</span><span></span></li>`;
   return r;
 }
 
@@ -108,8 +116,15 @@ function focusKey(el) {
   return `.row[data-id="${CSS.escape(row.dataset.id)}"] button${attrs.join("")}`;
 }
 
+// Any change makes a shown summary stale.
+function clearMsg() {
+  $("msg").textContent = "";
+  $("fallback").hidden = true;
+}
+
 function render() {
   const key = focusKey(document.activeElement);
+  clearMsg();
   renderItems();
   renderTotals();
   save();
@@ -128,6 +143,49 @@ $("items").addEventListener("click", (e) => {
   else if (b.dataset.k) w[k] = w[k] ? 0 : 1;
   render();
 });
+
+$("payer").innerHTML = people.map((p, k) => `<option value="${k}">${esc(p.name)}</option>`).join("");
+$("payer").value = S.payer;
+$("payer").onchange = (e) => {
+  S.payer = +e.target.value;
+  clearMsg();
+  renderTotals();
+  save();
+};
+
+$("copy").onclick = async () => {
+  const text = summary(receipt, S.w, S.payer);
+  try {
+    await navigator.clipboard.writeText(text);
+    $("msg").textContent = "Copied — paste it in the group chat.";
+    $("fallback").hidden = true;
+  } catch {
+    $("fallback").value = text;
+    $("fallback").hidden = false;
+    $("fallback").select();
+    $("msg").textContent = "Copy was blocked here, so select the text below and copy it.";
+  }
+};
+
+// Two-tap reset: first tap arms for 3 s, second tap resets.
+let armTimer = 0;
+const disarm = () => {
+  clearTimeout(armTimer);
+  armTimer = 0;
+  $("reset").textContent = "Reset";
+};
+$("reset").onclick = () => {
+  if (!armTimer) {
+    $("reset").textContent = "Tap again to reset";
+    armTimer = setTimeout(disarm, 3000);
+    return;
+  }
+  disarm();
+  S = { ...fresh(), payer: S.payer };
+  open.clear();
+  render();
+  $("msg").textContent = "Back to everyone sharing everything.";
+};
 
 renderStatic();
 render();

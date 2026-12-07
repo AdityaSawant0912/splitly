@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { itemTotals, defaultWeights, split, money } from "../src/split.js";
+import { itemTotals, defaultWeights, split, money, summary } from "../src/split.js";
 import costco from "../src/receipts/costco-1206.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
@@ -100,4 +100,29 @@ test("negative item total throws", () => {
 test("money formats dollars", () => {
   assert.equal(money(77.87), "$77.87");
   assert.equal(money(0), "$0.00");
+});
+
+test("summary text for the group chat", () => {
+  const t = summary(costco, defaultWeights(costco), 1).split("\n");
+  assert.equal(t[0], "Costco split — total $389.35 (paid by Aditya)");
+  assert.equal(t[1], "");
+  assert.equal(t[2], "Chirag: $77.87");
+  assert.ok(t[3].startsWith("  NV Protein (1/5), KS Belgian Chocolate (1/5)"));
+  assert.equal(t[4], "Aditya: $77.87 (paid)");
+  assert.ok(!t.includes("Aditya → Aditya: $77.87"));
+  assert.deepEqual(t.slice(-5), ["Settle up:", "Chirag → Aditya: $77.87", "Mayuresh → Aditya: $77.87", "Chinmay → Aditya: $77.87", "Arya → Aditya: $77.87"]);
+  assert.ok(!t.some((l) => l.startsWith("Unassigned")));
+});
+
+test("summary rejects bad payer", () => {
+  assert.throws(() => summary(costco, {}, 9), /Bad payer/);
+});
+
+test("summary shows unassigned and nobody-owes", () => {
+  const w = Object.fromEntries(costco.items.map((i) => [i.id, [0, 1, 0, 0, 0]]));
+  w.pine = [0, 0, 0, 0, 0];
+  const t = summary(costco, w, 1).split("\n");
+  assert.ok(t.includes("Unassigned: $2.99"));
+  assert.ok(t.includes("Chirag: $0.00"));
+  assert.equal(t.at(-1), "Nobody owes Aditya anything");
 });

@@ -74,3 +74,24 @@ export function split(receipt, weights) {
 
   return { cents, counts, labels, unassigned: r2(unassigned) };
 }
+
+// Plain-text summary for the group chat.
+export function summary(receipt, weights, payer) {
+  const r = split(receipt, weights);
+  const names = receipt.people.map((p) => p.name);
+  if (!Number.isInteger(payer) || !names[payer]) throw new Error("Bad payer");
+  const paid = names[payer];
+  const lines = [`${receipt.title} split — total ${money(itemTotals(receipt).grandTotal)} (paid by ${paid})`, ""];
+  names.forEach((name, k) => {
+    lines.push(`${name}: ${money(r.cents[k] / 100)}${k === payer ? " (paid)" : ""}`);
+    if (r.labels[k].length) lines.push("  " + r.labels[k].join(", "));
+  });
+  if (r.unassigned > 0) lines.push("", "Unassigned: " + money(r.unassigned));
+  lines.push("", "Settle up:");
+  const owing = names.filter((_, k) => k !== payer && r.cents[k]);
+  if (!owing.length) lines.push(`Nobody owes ${paid} anything`);
+  names.forEach((name, k) => {
+    if (k !== payer && r.cents[k]) lines.push(`${name} → ${paid}: ${money(r.cents[k] / 100)}`);
+  });
+  return lines.join("\n");
+}
