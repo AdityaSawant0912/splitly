@@ -4,7 +4,7 @@
 // (applied locally) and is sent as one PATCH per 300 ms burst. Polls every 4 s for other people's changes.
 // initial.demo: the example at /s/demo; changes stay in this tab and nothing is sent.
 import { useEffect, useRef, useState } from "react";
-import { computeSplit, formatMoney } from "@/lib/calc";
+import { ADJUSTMENT, computeSplit, formatMoney } from "@/lib/calc";
 import { applyOps } from "@/lib/patch";
 import { summaryText } from "@/lib/summary";
 import { appendHistory, describeChanges, historyEntry } from "@/lib/history";
@@ -517,7 +517,7 @@ function MismatchCard({ warns, receipt, payer, format: f, send }) {
             onClick={() =>
               send({
                 op: "add_item",
-                item: { name: "Receipt adjustment", priceCents: -off, taxable: false, ...(payer && { shares: { [payer.id]: 1 } }) },
+                item: { name: ADJUSTMENT, priceCents: -off, taxable: false, ...(payer && { shares: { [payer.id]: 1 } }) },
               })
             }
           >

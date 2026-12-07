@@ -39,3 +39,15 @@ test("groupHistory: same source within 60 s groups; newest first", async () => {
   assert.deepEqual(g.map((x) => x.map((y) => y.version)), [[6], [5], [4, 3, 2], [1]]);
   assert.deepEqual(groupHistory([]), []);
 });
+
+test("receipt adjustment: fixes a short subtotal without tripping the item count", async () => {
+  const fs = await import("node:fs");
+  const { CreateSplit } = await import("../lib/schema.js");
+  const { buildSplit, applyOps } = await import("../lib/patch.js");
+  const { computeSplit, ADJUSTMENT } = await import("../lib/calc.js");
+  let s = buildSplit(CreateSplit.parse(JSON.parse(fs.readFileSync(new URL("../fixtures/costco-2026-12-06.json", import.meta.url), "utf8"))));
+  s.receipt = { ...s.receipt, subtotalCents: s.receipt.subtotalCents + 5, totalCents: s.receipt.totalCents + 5 };
+  assert.ok(computeSplit(s).checks.some((c) => c.level === "warn"));
+  s = applyOps(s, [{ op: "add_item", item: { name: ADJUSTMENT, priceCents: 5, taxable: false } }]);
+  assert.deepEqual(computeSplit(s).checks.filter((c) => c.level === "warn"), []);
+});
