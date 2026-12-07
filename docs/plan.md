@@ -91,7 +91,7 @@ The prototype hardcodes one receipt and five people. Splitly generalises it:
 Order: 001 → 002 → 003 → 004. 001–003 reproduce the prototype on the reference receipt; 004 makes it usable for any receipt.
 
 ## Stack
-Next.js (App Router) + React; MongoDB for shared links (PRD 005). Engine is a dependency-free module tested with `node --test`. (Originally plain HTML/JS with no build step; moved to Next.js in PRD 007.)
+Next.js (App Router) + React; MongoDB for shared links (PRD 005). Engine is a dependency-free module tested with `node --test`. (Originally plain HTML/JS with no build step; moved to Next.js in PRD 007.) PRD 008 adds the agent API from the owner's original build plan: server-held splits at `/s/{id}`, `/api/splits` with named patch ops and receipt checks, `/openapi.json` and `/llms.txt`.
 
 ## Out of scope (for now)
 Accounts, sync between devices, OCR of receipt photos, multiple receipts / running balances, payment integrations, currencies other than one per receipt.

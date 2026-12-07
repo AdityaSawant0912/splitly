@@ -5,7 +5,9 @@ Split a shared shopping receipt between housemates, exact to the cent.
 - Run: `npm install`, then `npm run dev` → http://localhost:3000. Production: `npm run build && npm start`. Set `MONGODB_URI` in `.env` for share links (see `.env.example`).
 - Plan: [docs/plan.md](docs/plan.md)
 - Original prototype: [docs/prototype.html](docs/prototype.html)
-- Stack: Next.js (App Router) + React, MongoDB for shared links. Split maths in [lib/split.js](lib/split.js).
+- Stack: Next.js (App Router) + React, MongoDB, Zod. Local split maths in [lib/split.js](lib/split.js); agent API maths in [lib/calc.js](lib/calc.js).
+- Agents: [/llms.txt](https://splitly.adityasawant.dev/llms.txt) and [/openapi.json](https://splitly.adityasawant.dev/openapi.json). REST: `POST /api/splits`, `GET|PATCH /api/splits/{id}`, `GET /api/splits/{id}/summary`; people open `/s/{id}`.
+- Original build plan (agent-first): [claude.ai doc](https://claude.ai/artifact/X5CbkzDw2gdLmYPsB9z7EC). Gaps still open: MCP endpoint, inline item editing on `/s/{id}`, landing rewrite, `/new`, OG image.
 - Tests: `npm test` (Node 20.9+; live MongoDB test runs when `MONGODB_URI` is set)
 - PRDs: [docs/prds/](docs/prds/) — each has `spec.md`, `plan.md`, `status.md`
 
@@ -18,3 +20,4 @@ Split a shared shopping receipt between housemates, exact to the cent.
 | [005 Shared receipts](docs/prds/005-shared-receipts/status.md) | Done |
 | [006 Home page](docs/prds/006-home/status.md) | Done |
 | [007 Next.js](docs/prds/007-nextjs/status.md) | Done |
+| [008 Agent API, OpenAPI, llms.txt](docs/prds/008-agent-api/status.md) | Done |

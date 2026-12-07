@@ -1,0 +1,186 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { CreateSplit } from "../lib/schema.js";
+import { buildSplit, applyOps, PatchError } from "../lib/patch.js";
+import { computeSplit, largestRemainder } from "../lib/calc.js";
+import { createSplit, getSplit, patchSplit, getSummary } from "../lib/splits.js";
+import { rateLimit } from "../lib/ratelimit.js";
+import { openapiDocument } from "../lib/openapi.js";
+import { llmsText } from "../lib/llms.js";
+
+const fixture = JSON.parse(fs.readFileSync(new URL("../fixtures/costco-2026-12-06.json", import.meta.url), "utf8"));
+const costco = () => buildSplit(CreateSplit.parse(structuredClone(fixture)));
+const warns = (c) => c.checks.filter((x) => x.level === "warn");
+
+// Minimal in-memory stand-in for the two Mongo collections.
+function fakeColl() {
+  const docs = new Map();
+  return {
+    docs,
+    async insertOne(d) {
+      docs.set(d._id, structuredClone(d));
+    },
+    async findOne({ _id }) {
+      return docs.has(_id) ? structuredClone(docs.get(_id)) : null;
+    },
+    async replaceOne({ _id, version }, d) {
+      const cur = docs.get(_id);
+      if (!cur || cur.version !== version) return { matchedCount: 0 };
+      docs.set(_id, structuredClone({ ...d, _id }));
+      return { matchedCount: 1 };
+    },
+    async findOneAndUpdate({ _id }, update) {
+      const cur = docs.get(_id) ?? { _id, n: 0, ...update.$setOnInsert };
+      cur.n += update.$inc.n;
+      docs.set(_id, cur);
+      return { ...cur };
+    },
+  };
+}
+const fakeDb = () => ({ splits: fakeColl(), ratelimits: fakeColl() });
+
+test("Costco fixture: plan's acceptance numbers", () => {
+  const c = computeSplit(costco());
+  assert.equal(c.subtotalCents, 30232);
+  assert.equal(c.taxCents, 1603);
+  assert.equal(c.receiptTotalCents, 31835);
+  assert.equal(c.grandTotalCents, 38935);
+  assert.deepEqual(c.members.map((m) => m.owedCents), [7787, 7787, 7787, 7787, 7787]);
+  assert.deepEqual(warns(c), []);
+  assert.deepEqual(c.settleUp.map((s) => s.to), ["aditya", "aditya", "aditya", "aditya"]);
+});
+
+test("removing one paneer line flags subtotal_mismatch 30232 vs 29533", () => {
+  const s = applyOps(costco(), [{ op: "remove_item", id: "kirkland-signature-paneer-4" }]);
+  const sub = computeSplit(s).checks.find((x) => x.code === "subtotal_mismatch");
+  assert.equal(sub.level, "warn");
+  assert.equal(sub.expectedCents, 30232);
+  assert.equal(sub.actualCents, 29533);
+});
+
+test("1,000 random splits: per-person + unassigned = grand total", () => {
+  let seed = 7;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+  for (let t = 0; t < 1000; t++) {
+    const members = Array.from({ length: 1 + rnd(8) }, (_, k) => `P${k}`);
+    const items = Array.from({ length: 1 + rnd(15) }, (_, k) => {
+      const priceCents = rnd(20000);
+      const shares = Object.fromEntries(members.filter(() => rnd(3)).map((m) => [m, rnd(4)]));
+      return { name: `I${k}`, priceCents, discountCents: rnd(2) ? rnd(priceCents + 1) : 0, depositCents: rnd(200), taxable: !!rnd(2), shares };
+    });
+    const tax = [{ mode: "allocate", totalCents: rnd(5000) }, { mode: "rate", ratePercent: rnd(1500) / 100, basis: "post_discount" }, { mode: "none" }][rnd(3)];
+    const c = computeSplit(buildSplit(CreateSplit.parse({ title: "t", members, items, tax })));
+    const owed = c.members.reduce((a, m) => a + m.owedCents, 0);
+    assert.equal(owed + c.unassignedCents, c.grandTotalCents);
+    assert.ok(c.members.every((m) => Number.isInteger(m.owedCents) && m.owedCents >= 0));
+  }
+});
+
+test("largestRemainder hits the target exactly", () => {
+  assert.deepEqual(largestRemainder([1 / 3, 1 / 3, 1 / 3], 1), [1, 0, 0]);
+  assert.deepEqual(largestRemainder([33.4, 33.3, 33.3], 100), [34, 33, 33]);
+});
+
+test("set_members nameContains paneer remove chirag changes exactly 4 items", () => {
+  const before = costco();
+  const after = applyOps(before, [{ op: "set_members", items: { nameContains: "paneer" }, remove: ["chirag"] }]);
+  const changed = after.items.filter((i, k) => JSON.stringify(i.shares) !== JSON.stringify(before.items[k].shares));
+  assert.equal(changed.length, 4);
+  assert.ok(changed.every((i) => !("chirag" in i.shares)));
+});
+
+test("ops: shares by name, add_member on fees only, remove_member clears payer", () => {
+  let s = costco();
+  s = applyOps(s, [
+    { op: "set_shares", items: { ids: ["red-bull"] }, shares: { Arya: 2, aditya: 1 } },
+    { op: "add_member", name: "Chirag" },
+    { op: "remove_member", member: "Aditya" },
+  ]);
+  assert.deepEqual(s.items.find((i) => i.id === "red-bull").shares, { arya: 2 });
+  assert.equal(s.members.at(-1).id, "chirag-2");
+  assert.equal(s.items.find((i) => i.kind === "fee").shares["chirag-2"], 1);
+  assert.equal(s.items[0].shares["chirag-2"], undefined);
+  assert.equal(s.paidBy, undefined);
+  assert.equal(computeSplit(s).settleUp.length, 0);
+});
+
+test("ops are atomic and report opIndex", () => {
+  const s = costco();
+  assert.throws(
+    () => applyOps(s, [{ op: "reset_shares" }, { op: "set_members", items: { all: true }, remove: ["nobody"] }]),
+    (e) => e instanceof PatchError && e.opIndex === 1 && e.status === 422,
+  );
+  assert.deepEqual(s, costco());
+});
+
+test("API: create, read, 304, patch, 409, 422, summary", async () => {
+  const db = fakeDb();
+  const created = await createSplit(db, structuredClone(fixture));
+  assert.equal(created.status, 201);
+  const { id, url, version } = created.body;
+  assert.match(id, /^[A-Za-z0-9_-]{16}$/);
+  assert.ok(url.endsWith(`/s/${id}`));
+  assert.equal(version, 1);
+  assert.equal(db.splits.docs.get(id).expiresAt instanceof Date, true);
+  assert.equal("expiresAt" in created.body.split, false);
+
+  assert.equal((await getSplit(db, id)).status, 200);
+  assert.equal((await getSplit(db, id, "1")).status, 304);
+  assert.equal((await getSplit(db, "nope")).status, 404);
+  assert.equal((await getSplit(db, "A".repeat(16))).status, 404);
+
+  const ok = await patchSplit(db, id, { ifVersion: 1, ops: [{ op: "set_members", items: { nameContains: "paneer" }, remove: ["Chirag"] }] });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.version, 2);
+
+  const stale = await patchSplit(db, id, { ifVersion: 1, ops: [{ op: "reset_shares" }] });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error.details.currentVersion, 2);
+
+  const bad = await patchSplit(db, id, { ifVersion: 2, ops: [{ op: "reset_shares" }, { op: "rename_member", member: "Zed", name: "Z" }] });
+  assert.equal(bad.status, 422);
+  assert.equal(bad.body.error.opIndex, 1);
+  assert.equal(db.splits.docs.get(id).version, 2); // nothing saved
+
+  const shape = await patchSplit(db, id, { ops: [{ op: "reset_shares" }, { op: "nope" }] });
+  assert.equal(shape.status, 400);
+  assert.equal(shape.body.error.opIndex, 1);
+
+  const text = (await getSummary(db, id)).text;
+  assert.match(text, /^Costco run — total \$389\.35 \(paid by Aditya\)/);
+  assert.match(text, /Chirag → Aditya: \$/);
+});
+
+test("API: create validation", async () => {
+  const db = fakeDb();
+  const r = await createSplit(db, { title: "x", members: ["A"], items: [{ name: "p", priceCents: -1 }] });
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.body.error.details[0].path, ["items", 0, "priceCents"]);
+  const unknownPayer = await createSplit(db, { title: "x", members: ["A"], items: [{ name: "p", priceCents: 1 }], paidBy: "B" });
+  assert.equal(unknownPayer.status, 400);
+  assert.deepEqual(unknownPayer.body.error.details[0].path, ["paidBy"]);
+  const big = await createSplit(db, { title: "x", members: ["A"], items: Array(201).fill({ name: "p", priceCents: 1 }) });
+  assert.equal(big.status, 413);
+  assert.equal(db.splits.docs.size, 0);
+});
+
+test("rate limit: blocks after the hourly allowance", async () => {
+  const rl = fakeColl();
+  const now = Date.UTC(2026, 11, 7, 10, 30);
+  for (let i = 0; i < 30; i++) assert.equal(await rateLimit(rl, "1.2.3.4", "create", now), null);
+  assert.equal(await rateLimit(rl, "1.2.3.4", "create", now), 1800);
+  assert.equal(await rateLimit(rl, "5.6.7.8", "create", now), null);
+  assert.equal(await rateLimit(rl, "1.2.3.4", "create", now + 1800_000), null); // next window
+  assert.ok([...rl.docs.keys()].every((k) => !k.includes("1.2.3.4")));
+});
+
+test("openapi.json and llms.txt", () => {
+  const doc = openapiDocument();
+  assert.equal(doc.openapi, "3.1.0");
+  const s = JSON.stringify(doc);
+  for (const [, r] of s.matchAll(/"\$ref":"#\/components\/schemas\/([^"]+)"/g)) assert.ok(doc.components.schemas[r], r);
+  assert.ok(!s.includes('"$defs"'));
+  const txt = llmsText();
+  for (const op of ["set_members", "reset_shares", "/api/splits", "/openapi.json"]) assert.ok(txt.includes(op), op);
+});

@@ -1,0 +1,30 @@
+{
+  "title": "Costco run",
+  "store": "Costco",
+  "date": "2026-12-06",
+  "currency": "USD",
+  "members": ["Chirag", "Aditya", "Mayuresh", "Chinmay", "Arya"],
+  "items": [
+    { "name": "NV Protein", "rawName": "NV PROTEIN", "priceCents": 1499 },
+    { "name": "Kirkland Signature Belgian Chocolate", "rawName": "KS BELGIAN CHOC", "priceCents": 1999, "taxable": true },
+    { "name": "Street Tacos", "rawName": "STREET TACOS", "priceCents": 1603 },
+    { "name": "Kirkland Signature Shortbread 1", "rawName": "KS SHORTBREAD", "priceCents": 2499 },
+    { "name": "Kirkland Signature Shortbread 2", "rawName": "KS SHORTBREAD", "priceCents": 2499 },
+    { "name": "Tide Pods", "rawName": "TIDE PODS", "priceCents": 2999, "taxable": true },
+    { "name": "Pineapple", "rawName": "PINEAPPLE", "priceCents": 299 },
+    { "name": "Kirkland Signature Sangria", "rawName": "KS SANGRIA", "priceCents": 749, "depositCents": 5, "taxable": true },
+    { "name": "Kirkland Signature 4-gallon trash bags", "rawName": "KS 4 GL TRSH", "priceCents": 1149, "taxable": true },
+    { "name": "Tiramisu", "rawName": "TIRAMISU", "priceCents": 1079 },
+    { "name": "Kirkland Signature Paneer 1", "rawName": "KS PANEER", "priceCents": 699 },
+    { "name": "Kirkland Signature Paneer 2", "rawName": "KS PANEER", "priceCents": 699 },
+    { "name": "Kirkland Signature Paneer 3", "rawName": "KS PANEER", "priceCents": 699 },
+    { "name": "Kirkland Signature Paneer 4", "rawName": "KS PANEER", "priceCents": 699 },
+    { "name": "Monster Ultra", "rawName": "MONSTER ULTRA", "priceCents": 4399, "depositCents": 120, "taxable": true },
+    { "name": "Red Bull", "rawName": "RED BULL", "priceCents": 4229, "depositCents": 120, "taxable": true },
+    { "name": "Ghost Energy", "rawName": "GHOST ENERGY", "priceCents": 2799, "discountCents": 700, "depositCents": 90, "taxable": true },
+    { "name": "Membership fee", "kind": "fee", "priceCents": 7100 }
+  ],
+  "tax": { "mode": "allocate", "totalCents": 1603, "basis": "pre_discount" },
+  "receipt": { "subtotalCents": 30232, "taxCents": 1603, "totalCents": 31835, "itemCount": 17 },
+  "paidBy": "Aditya"
+}
