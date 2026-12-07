@@ -130,3 +130,5 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .items-table td:nth-child(2){white-space:nowrap}
 .items-table input{width:20px;height:20px;accent-color:var(--edge)}
 .items-table tfoot td{font-weight:600;border-bottom:0}
+.copyrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.copyrow span{font-size:.85rem;color:var(--mute)}
