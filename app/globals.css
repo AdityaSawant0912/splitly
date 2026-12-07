@@ -132,3 +132,15 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .items-table tfoot td{font-weight:600;border-bottom:0}
 .copyrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .copyrow span{font-size:.85rem;color:var(--mute)}
+
+/* Split page layout: one column under 1024px, sticky totals sidebar from 1024px */
+.wrap:has(#split-view),.topbar:has(+.wrap #split-view){max-width:1200px}
+.split-cols{display:grid;gap:18px}
+.split-side .settle{margin-top:14px}
+@media (min-width:1024px){
+  .wrap:has(#split-view),.topbar:has(+.wrap #split-view){padding-inline:24px}
+  .split-cols{grid-template-columns:minmax(0,1fr) clamp(320px,30vw,380px);grid-template-areas:"main side";gap:24px;align-items:start}
+  .split-main{grid-area:main}
+  .split-side{grid-area:side;position:sticky;top:20px;max-height:calc(100vh - 40px);overflow-y:auto;overscroll-behavior:contain}
+  .split-main .receipt{margin-top:0}
+}

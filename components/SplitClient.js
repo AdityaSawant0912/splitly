@@ -182,10 +182,10 @@ export default function SplitClient({ initial }) {
     <div id="split-view">
       <h1 className="stitle">{S.title}</h1>
       <p className="lede">
-        {[S.store, S.date].filter(Boolean).join(" · ")}
-        {S.store || S.date ? " · " : ""}
-        {n} people · tap a name on an item to take them off it.
+        {[S.store, S.date, `${onReceipt} item${onReceipt === 1 ? "" : "s"}`, `${n} people`].filter(Boolean).join(" · ")}
       </p>
+      <div className="split-cols">
+      <aside className="split-side" aria-label="Totals">
       <div className="people" id="people">
         {members.map((m, k) => (
           <div className="card" style={{ "--c": m.color }} key={m.id}>
@@ -286,7 +286,9 @@ export default function SplitClient({ initial }) {
         <div className="link mono">{initial.demo ? "Example: changes stay in this tab." : initial.url}</div>
         {fallback != null && <textarea id="fallback" readOnly aria-label="Copy this text" value={fallback} ref={fallbackRef} />}
       </section>
+      </aside>
 
+      <div className="split-main">
       {warns.length > 0 && (
         <div className="banner" id="banner" role="alert">
           {warns.map((w) => (
@@ -416,6 +418,8 @@ export default function SplitClient({ initial }) {
         Per-person amounts are rounded so they always add up to the exact total. Anyone with the link can see and edit this split; it updates live.
       </p>
       <Timeline history={S.history ?? []} />
+      </div>
+      </div>
     </div>
   );
 }
