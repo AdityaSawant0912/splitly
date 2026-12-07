@@ -74,7 +74,7 @@ test("eachLimit: visits every item, never more than the limit at once", async ()
   await eachLimit([], 6, () => assert.fail());
 });
 
-test("finish: its own event, never grouped, and re-finishing needs a change first", async () => {
+test("finish: once per split, and always its own timeline event", async () => {
   const fs = await import("node:fs");
   const { CreateSplit } = await import("../lib/schema.js");
   const { buildSplit, applyOps, PatchError } = await import("../lib/patch.js");
@@ -89,19 +89,17 @@ test("finish: its own event, never grouped, and re-finishing needs a change firs
     s = next;
   };
   const item = s.items[0].id;
+  const refused = (e) => e instanceof PatchError && e.code === "already_finished";
 
+  assert.throws(() => applyOps(s, [{ op: "mark_finished" }, { op: "mark_finished" }]), refused);
   // Edit + finish in one write: two entries, the finish last.
   write([{ op: "update_item", id: item, fields: { note: "a" } }, { op: "mark_finished" }]);
   assert.deepEqual(s.history.slice(-2).map((e) => e.changes.includes(FINISHED)), [false, true]);
-  // Finishing again with nothing changed is refused; with a change first (same batch or earlier) it's allowed.
-  assert.throws(() => write([{ op: "mark_finished" }]), (e) => e instanceof PatchError && e.code === "no_changes");
+  // Edits still save afterwards; a second finish never does.
   write([{ op: "update_item", id: item, fields: { note: "b" } }]);
-  write([{ op: "mark_finished" }]);
-  assert.throws(() => write([{ op: "mark_finished" }]), PatchError);
-  write([{ op: "update_item", id: item, fields: { note: "c" } }, { op: "mark_finished" }]);
-  assert.equal(s.history.filter((e) => e.changes.includes(FINISHED)).length, 3);
-  // All within 60 s from one source, yet every finish stands alone.
-  const groups = groupHistory(s.history);
-  for (const g of groups) if (g.some((e) => e.changes.includes(FINISHED))) assert.equal(g.length, 1);
-  assert.deepEqual(groups.map((g) => g.length), [1, 1, 1, 1, 1, 2]); // newest first; "Created" and the first edit group
+  assert.throws(() => write([{ op: "mark_finished" }]), refused);
+  assert.throws(() => write([{ op: "update_item", id: item, fields: { note: "c" } }, { op: "mark_finished" }]), refused);
+  assert.equal(s.history.filter((e) => e.changes.includes(FINISHED)).length, 1);
+  // All within 60 s from one source, yet the finish stands alone. Newest first; "Created" and the first edit group.
+  assert.deepEqual(groupHistory(s.history).map((g) => g.length), [1, 1, 2]);
 });

@@ -82,7 +82,7 @@ export default function Timeline({ history }) {
   if (!history.length) return null;
   const lastFinish = history.findLastIndex((e) => e.changes.includes(FINISHED));
   // k: position in the history, a unique key (a write that edits and finishes makes two entries with one version).
-  const groups = groupHistory(history.map((e, k) => ({ ...e, k, after: lastFinish >= 0 && k > lastFinish, finish: e.changes.includes(FINISHED) })));
+  const groups = groupHistory(history.map((e, k) => ({ ...e, k, after: lastFinish >= 0 && k > lastFinish, finish: k === lastFinish })));
   const older = groups.length - SHOW;
   return (
     <section className="timeline" aria-labelledby="thead">
