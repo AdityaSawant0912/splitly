@@ -15,5 +15,7 @@ export async function PATCH(request, { params }) {
   const { id } = await params;
   const body = await readJson(request);
   if (body.response) return body.response;
-  return handle(request, "patch", getDb, (db) => patchSplit(db, id, body.value));
+  // The split page marks its own requests so the timeline can say where a change came from. Informational only.
+  const via = request.headers.get("x-splitly-via") === "web" ? "web" : "api";
+  return handle(request, "patch", getDb, (db) => patchSplit(db, id, body.value, via));
 }

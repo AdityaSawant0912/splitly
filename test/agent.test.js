@@ -201,3 +201,77 @@ test("llms.txt: the top is enough on its own, and its example is valid", async (
   assert.equal(r.status, 201);
   assert.deepEqual(warns(r.body.computed), []);
 });
+
+test("timeline: readable lines for each kind of change", async () => {
+  const { describeChanges } = await import("../lib/history.js");
+  const s = costco();
+  const d = (ops) => describeChanges(s, applyOps(s, ops));
+  assert.deepEqual(d([{ op: "set_members", items: { ids: ["tiramisu"] }, only: ["Chirag"] }]), ["Tiramisu: removed Aditya, Mayuresh, Chinmay and Arya"]);
+  const t = applyOps(s, [{ op: "set_members", items: { ids: ["tiramisu"] }, only: ["Aditya"] }]);
+  assert.deepEqual(describeChanges(t, applyOps(t, [{ op: "set_members", items: { ids: ["tiramisu"] }, only: ["Chirag"] }])), ["Tiramisu: moved from Aditya to Chirag"]);
+  assert.deepEqual(d([{ op: "set_shares", items: { ids: ["red-bull"] }, shares: { Arya: 2, Aditya: 1, Chirag: 1, Mayuresh: 1, Chinmay: 1 } }]), ["Red Bull: Arya ×1 → ×2"]);
+  assert.deepEqual(d([{ op: "set_members", items: { nameContains: "paneer" }, remove: ["Chirag"] }]).length, 4);
+  assert.deepEqual(d([{ op: "update_item", id: "pineapple", fields: { priceCents: 399, taxable: true } }]), ["Pineapple: price $2.99 → $3.99", "Pineapple: now taxable"]);
+  assert.deepEqual(d([{ op: "set_meta", paidBy: "Arya" }, { op: "rename_member", member: "Arya", name: "Aarya" }]), ["Paid by: Aditya → Aarya", "Renamed Arya to Aarya"]);
+  assert.deepEqual(d([{ op: "remove_member", member: "Chirag" }]), ["Removed Chirag"]);
+  assert.deepEqual(d([{ op: "add_member", name: "Sam" }]), ["Added Sam"]);
+  const moved = applyOps(s, [{ op: "set_members", items: { all: true }, remove: ["Chirag"] }]);
+  assert.deepEqual(describeChanges(moved, applyOps(moved, [{ op: "reset_shares" }])), ["Reset: everyone shares every item"]);
+  assert.deepEqual(d([{ op: "mark_finished" }]), ["Marked finished"]);
+  assert.deepEqual(d([{ op: "share_all", items: { all: true } }]), []);
+});
+
+test("timeline: API records entries with time, version and channel", async () => {
+  const db = fakeDb();
+  const { id } = (await createSplit(db, structuredClone(fixture), "mcp")).body;
+  await patchSplit(db, id, { ops: [{ op: "mark_finished" }] }, "web");
+  await patchSplit(db, id, { ops: [{ op: "share_all", items: { all: true } }] }); // no visible change: no entry
+  const after = await patchSplit(db, id, { ops: [{ op: "update_item", id: "pineapple", fields: { priceCents: 399 } }] }, "api");
+  const h = after.body.split.history;
+  assert.deepEqual(h.map((e) => [e.version, e.via, e.changes[0]]), [
+    [1, "mcp", "Created with 18 items and 5 people"],
+    [2, "web", "Marked finished"],
+    [4, "api", "Pineapple: price $2.99 → $3.99"],
+  ]);
+  assert.ok(h.every((e) => e.at instanceof Date));
+  assert.ok(after.body.split.finishedAt instanceof Date);
+  assert.ok(h[2].at >= after.body.split.finishedAt);
+});
+
+test("create assumes nothing: items without shares start unassigned", async () => {
+  const { defaultShares, ...body } = structuredClone(fixture);
+  const r = await createSplit(fakeDb(), body, "mcp");
+  assert.equal(r.status, 201);
+  assert.ok(r.body.split.items.every((i) => Object.keys(i.shares).length === 0));
+  assert.equal(r.body.computed.unassignedCents, r.body.computed.grandTotalCents);
+  const un = r.body.checks.find((c) => c.code === "unassigned");
+  assert.equal(un.level, "warn");
+  assert.match(un.message, /Assign them with set_members/);
+  // Explicit shares still apply; add_item without shares still means everyone.
+  const one = await createSplit(fakeDb(), { title: "t", members: ["A", "B"], items: [{ name: "x", priceCents: 100, shares: { A: 1 } }, { name: "y", priceCents: 50 }] });
+  assert.deepEqual(one.body.split.items.map((i) => i.shares), [{ a: 1 }, {}]);
+  assert.deepEqual(applyOps(one.body.split, [{ op: "add_item", item: { name: "z", priceCents: 1 } }]).items[2].shares, { a: 1, b: 1 });
+});
+
+test("readLimited stops past the size limit", async () => {
+  const { readLimited } = await import("../lib/http.js");
+  const req = (s) => new Request("http://x/", { method: "POST", body: s });
+  assert.equal(await readLimited(req("hello"), 10), "hello");
+  assert.equal(await readLimited(req("x".repeat(11)), 10), null);
+});
+
+test("live MongoDB round-trip", { skip: !process.env.MONGODB_URI && "MONGODB_URI not set" }, async () => {
+  const { getDb } = await import("../lib/db.js");
+  const db = await getDb();
+  const { id } = (await createSplit(db, structuredClone(fixture), "api")).body;
+  try {
+    const p = await patchSplit(db, id, { ifVersion: 1, ops: [{ op: "mark_finished" }] });
+    assert.equal(p.status, 200);
+    const g = await getSplit(db, id);
+    assert.equal(g.body.version, 2);
+    assert.deepEqual(g.body.split.history.map((e) => e.changes[0]), ["Created with 18 items and 5 people", "Marked finished"]);
+  } finally {
+    await db.splits.deleteOne({ _id: id });
+    await globalThis.__splitlyMongo.close();
+  }
+});

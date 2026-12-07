@@ -89,3 +89,13 @@ test("tool errors are results, not protocol errors", async () => {
   assert.equal((await call(ctxFor(fakeDb(), 60), "create_split", fixture)).content[0].text, "rate_limited: Too many requests. Try again in 60 seconds.");
   assert.equal((await rpc(ctx, "tools/call", { name: "nope" })).error.code, -32602);
 });
+
+test("MCP results carry only recent history", async () => {
+  const ctx = ctxFor(fakeDb());
+  const view = JSON.parse((await call(ctx, "create_split", structuredClone(fixture))).content[1].text);
+  for (let k = 0; k < 25; k++) await call(ctx, "patch_split", { id: view.id, ops: [{ op: "set_meta", title: `T${k}` }] });
+  const got = JSON.parse((await call(ctx, "get_split", { id: view.id })).content[1].text);
+  assert.equal(got.split.history.length, 20);
+  assert.equal(got.split.historyTruncated, true);
+  assert.equal(got.split.history.at(-1).changes[0], 'Title: "T23" → "T24"');
+});

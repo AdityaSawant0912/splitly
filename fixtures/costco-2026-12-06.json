@@ -3,7 +3,13 @@
   "store": "Costco",
   "date": "2026-12-06",
   "currency": "USD",
-  "members": ["Chirag", "Aditya", "Mayuresh", "Chinmay", "Arya"],
+  "members": [
+    "Chirag",
+    "Aditya",
+    "Mayuresh",
+    "Chinmay",
+    "Arya"
+  ],
   "items": [
     { "name": "NV Protein", "rawName": "NV PROTEIN", "priceCents": 1499 },
     { "name": "Kirkland Signature Belgian Chocolate", "rawName": "KS BELGIAN CHOC", "priceCents": 1999, "taxable": true },
@@ -24,7 +30,17 @@
     { "name": "Ghost Energy", "rawName": "GHOST ENERGY", "priceCents": 2799, "discountCents": 700, "depositCents": 90, "taxable": true },
     { "name": "Membership fee", "kind": "fee", "priceCents": 7100 }
   ],
-  "tax": { "mode": "allocate", "totalCents": 1603, "basis": "pre_discount" },
-  "receipt": { "subtotalCents": 30232, "taxCents": 1603, "totalCents": 31835, "itemCount": 17 },
+  "tax": {
+    "mode": "allocate",
+    "totalCents": 1603,
+    "basis": "pre_discount"
+  },
+  "defaultShares": "everyone",
+  "receipt": {
+    "subtotalCents": 30232,
+    "taxCents": 1603,
+    "totalCents": 31835,
+    "itemCount": 17
+  },
   "paidBy": "Aditya"
 }

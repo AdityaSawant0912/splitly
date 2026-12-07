@@ -2,14 +2,18 @@
 
 // The /s/{id} page. The server owns the split; every tap is a named op that shows at once
 // (applied locally) and is sent as one PATCH per 300 ms burst. Polls every 4 s for other people's changes.
+// initial.demo: the example at /s/demo; changes stay in this tab and nothing is sent.
 import { useEffect, useRef, useState } from "react";
 import { computeSplit, formatMoney } from "@/lib/calc";
 import { applyOps } from "@/lib/patch";
 import { summaryText } from "@/lib/summary";
+import { appendHistory, describeChanges, historyEntry } from "@/lib/history";
+import { remember } from "@/lib/recent";
 import useTwoTap from "./useTwoTap";
 
 const BATCH_MS = 300;
 const POLL_MS = 4000;
+const JSON_WEB = { "content-type": "application/json", "x-splitly-via": "web" }; // timeline says "on the page"
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 // Server copy plus the ops not yet confirmed. An op that no longer applies (someone removed the item) is dropped.
@@ -61,7 +65,7 @@ export default function SplitClient({ initial }) {
     if (inflight.current || !pending.current.length) return;
     inflight.current = true;
     const ops = pending.current.slice();
-    const send = () => api("", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ifVersion: base.current.version, ops }) });
+    const send = () => api("", { method: "PATCH", headers: JSON_WEB, body: JSON.stringify({ ifVersion: base.current.version, ops }) });
     try {
       let res = await send();
       if (res.status === 409) {
@@ -94,6 +98,16 @@ export default function SplitClient({ initial }) {
   function send(...ops) {
     setMsg("");
     setFallback(null);
+    if (initial.demo) {
+      // Same engine and timeline as the server, kept in memory.
+      const { split, version } = base.current;
+      const now = new Date();
+      const next = applyOps(split, ops, now);
+      const changes = describeChanges(split, next);
+      if (changes.length) next.history = appendHistory(split.history, historyEntry(now.toISOString(), version + 1, "web", changes));
+      base.current = { ...base.current, version: version + 1, split: next };
+      return refresh();
+    }
     pending.current.push(...ops);
     refresh();
     clearTimeout(timer.current);
@@ -101,6 +115,8 @@ export default function SplitClient({ initial }) {
   }
 
   useEffect(() => {
+    if (initial.demo) return;
+    remember({ id, title: base.current.split.title, people: base.current.split.members.length });
     let stopped = false;
     const poll = async () => {
       if (stopped || document.hidden || inflight.current || pending.current.length) return;
@@ -118,7 +134,7 @@ export default function SplitClient({ initial }) {
     // Leaving with unsaved taps: send them.
     const onHide = () => {
       if (!pending.current.length) return;
-      fetch(`/api/splits/${id}`, { method: "PATCH", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: pending.current }) });
+      fetch(`/api/splits/${id}`, { method: "PATCH", keepalive: true, headers: JSON_WEB, body: JSON.stringify({ ops: pending.current }) });
       pending.current = [];
     };
     window.addEventListener("pagehide", onHide);
@@ -226,6 +242,12 @@ export default function SplitClient({ initial }) {
             <button className="btn" id="reset" onClick={onReset}>
               {resetArmed ? "Tap again to reset" : "Reset"}
             </button>
+            <button className="btn" id="finish" onClick={() => {
+                send({ op: "mark_finished" });
+                setMsg("Marked finished. Later changes still save, and the timeline shows them.");
+              }}>
+              Mark finished
+            </button>
           </div>
         </div>
         <ul className="owes" id="owes">
@@ -256,7 +278,12 @@ export default function SplitClient({ initial }) {
         <div className="sync" id="sync" role="status">
           {status}
         </div>
-        <div className="link mono">{initial.url}</div>
+        {S.finishedAt && (
+          <div className="finished" id="finished">
+            Finished <When at={S.finishedAt} />. Changes after that are flagged in the timeline below.
+          </div>
+        )}
+        <div className="link mono">{initial.demo ? "Example: changes stay in this tab." : initial.url}</div>
         {fallback != null && <textarea id="fallback" readOnly aria-label="Copy this text" value={fallback} ref={fallbackRef} />}
       </section>
 
@@ -388,6 +415,54 @@ export default function SplitClient({ initial }) {
             } coupons, and stays with each taxable item.`}{" "}
         Per-person amounts are rounded so they always add up to the exact total. Anyone with the link can see and edit this split; it updates live.
       </p>
+      <Timeline history={S.history ?? []} />
     </div>
+  );
+}
+
+// Stored in UTC, shown in the viewer's local time. The server renders in its own zone, so the text may differ at hydration.
+function When({ at }) {
+  const d = new Date(at);
+  return (
+    <time dateTime={d.toISOString()} title={`${d.toISOString().replace("T", " ").slice(0, 16)} UTC`} suppressHydrationWarning>
+      {d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+    </time>
+  );
+}
+
+const VIA = { web: "on this page", mcp: "by an agent (MCP)", api: "through the API" };
+const SHOW = 20;
+
+// Newest first. Entries after the latest "Marked finished" are flagged so late edits stand out.
+function Timeline({ history }) {
+  const [all, setAll] = useState(false);
+  if (!history.length) return null;
+  const lastFinish = history.findLastIndex((e) => e.changes.includes("Marked finished"));
+  const rows = history.map((e, k) => ({ ...e, after: lastFinish >= 0 && k > lastFinish, finish: k === lastFinish })).reverse();
+  const shown = all ? rows : rows.slice(0, SHOW);
+  return (
+    <section className="timeline" aria-labelledby="thead">
+      <h2 id="thead">Timeline</h2>
+      <ol id="timeline">
+        {shown.map((e) => (
+          <li key={e.version} className={e.after ? "after" : e.finish ? "fin" : undefined}>
+            <div className="when">
+              <When at={e.at} /> · {VIA[e.via] ?? e.via} · v{e.version}
+              {e.after && <span className="tag">after finish</span>}
+            </div>
+            <ul>
+              {e.changes.map((c, j) => (
+                <li key={j}>{c}</li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      {rows.length > SHOW && (
+        <button className="tool" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
+    </section>
   );
 }
