@@ -51,3 +51,25 @@ test("receipt adjustment: fixes a short subtotal without tripping the item count
   s = applyOps(s, [{ op: "add_item", item: { name: ADJUSTMENT, priceCents: 5, taxable: false } }]);
   assert.deepEqual(computeSplit(s).checks.filter((c) => c.level === "warn"), []);
 });
+
+test("robots.txt: split links stay fetchable for agents, /api/ does not", async () => {
+  const { default: robots } = await import("../app/robots.js");
+  const { disallow } = robots().rules;
+  assert.ok(!disallow.some((p) => "/s/abc".startsWith(p)));
+  assert.ok(disallow.includes("/api/"));
+});
+
+test("eachLimit: visits every item, never more than the limit at once", async () => {
+  const { eachLimit } = await import("../lib/recent.js");
+  let active = 0, peak = 0;
+  const seen = [];
+  await eachLimit([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3, async (n) => {
+    peak = Math.max(peak, ++active);
+    await new Promise((r) => setTimeout(r, 5));
+    seen.push(n);
+    active--;
+  });
+  assert.equal(peak, 3);
+  assert.deepEqual(seen.sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  await eachLimit([], 6, () => assert.fail());
+});
