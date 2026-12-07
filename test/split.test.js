@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { itemTotals, defaultWeights, split, money, summary, validate } from "../src/split.js";
-import costco from "../src/receipts/costco-1206.js";
+import { itemTotals, defaultWeights, split, money, summary, validate } from "../lib/split.js";
+import costco from "../lib/receipts/costco-1206.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 // shares by person index -> { personId: shares }

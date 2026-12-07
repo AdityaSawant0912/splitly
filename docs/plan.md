@@ -91,7 +91,7 @@ The prototype hardcodes one receipt and five people. Splitly generalises it:
 Order: 001 → 002 → 003 → 004. 001–003 reproduce the prototype on the reference receipt; 004 makes it usable for any receipt.
 
 ## Stack
-Plain HTML + CSS + ES modules, no build step, no framework. Engine is a dependency-free module tested with `node --test`. Hosted as static files.
+Next.js (App Router) + React; MongoDB for shared links (PRD 005). Engine is a dependency-free module tested with `node --test`. (Originally plain HTML/JS with no build step; moved to Next.js in PRD 007.)
 
 ## Out of scope (for now)
 Accounts, sync between devices, OCR of receipt photos, multiple receipts / running balances, payment integrations, currencies other than one per receipt.

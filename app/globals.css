@@ -1,20 +1,11 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Splitly</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600;700&display=swap">
-<style>
 /* VOICE: practical house-share money tool, friendly, exact to the cent
    IDEA: the till receipt itself, each line stamped with who shares it
    COLOUR and TYPE: thermal white + ink, receipt-edge teal; one colour per housemate; Inter Tight + DM Mono for figures */
 :root{color-scheme:light dark;--bg:light-dark(#eef2f2,#0f1213);--paper:light-dark(#ffffff,#1a1e20);--ink:light-dark(#16191b,#eef1f2);--mute:light-dark(#5d666b,#9aa4a9);--line:light-dark(#dfe5e6,#2b3134);--edge:light-dark(#2f8f9d,#53b4c2);--warn:light-dark(#b3261e,#ff8a80)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Inter Tight",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font-sans),system-ui,sans-serif;overflow-x:clip}
 .wrap{max-width:860px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,14px) 60px}
-.mono{font-family:"DM Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.mono{font-family:var(--font-mono),ui-monospace,monospace;font-variant-numeric:tabular-nums}
 button,select,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--edge);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -47,7 +38,7 @@ select{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--
 .sync{font-size:13px;color:var(--mute)}
 .sync:empty{display:none}
 .msg{font-size:14px;color:var(--edge);min-height:1.2em;margin-top:6px}
-textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px}
+textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 var(--font-mono),monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px}
 
 .receipt{background:var(--paper);border-radius:6px;border-inline:8px solid color-mix(in srgb,var(--edge) 35%,var(--paper));box-shadow:0 1px 0 var(--line),0 10px 30px -18px rgba(0,0,0,.35);margin-top:26px}
 .receipt h2{font-size:15px;font-weight:600;margin:0;padding:14px 16px;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between;gap:12px}
@@ -87,7 +78,7 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
 .edit input:not([type=checkbox]){min-height:44px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-size:16px}
 .edit input[aria-invalid=true]{border-color:var(--warn);border-width:2px}
 .edit .chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--ink);font-weight:500}
-.edit .chk input{width:20px;height:20px;accent-color:var(--edge)}
+.edit .chk input{width:20px;height:20px;flex:none;accent-color:var(--edge)}
 .err{color:var(--warn);font-size:13px;font-weight:600;min-height:0}
 .err:empty{display:none}
 .prow{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center}
@@ -100,7 +91,7 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
 .errors:empty{display:none}
 .danger{color:var(--warn)}
 
-.bar{max-width:860px;margin:0 auto;padding:14px max(4vw,14px) 0}
+.topbar{max-width:860px;margin:0 auto;padding:14px max(4vw,14px) 0}
 .brand{font-weight:700;font-size:18px;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .brand::before{content:"";width:14px;height:18px;border-radius:2px;background:var(--edge);clip-path:polygon(0 0,100% 0,100% 85%,83% 100%,67% 85%,50% 100%,33% 85%,17% 100%,0 85%)}
 a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
@@ -113,71 +104,5 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .recent .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recent .meta{grid-column:1/-1;font-size:13px;color:var(--mute)}
 .recent .tool{align-self:center;margin-right:6px}
-</style>
-</head>
-<body>
-<header class="bar"><a class="brand" href="./">Splitly</a></header>
-<main class="wrap">
-  <section class="home" id="home-view" hidden>
-    <h1>Split the shop, exact to the cent.</h1>
-    <p class="lede">Type in a shared receipt, tap who had what, and Splitly works out what everyone owes the person who paid — tax, bottle deposits and coupons included. Share one link and the whole house sees the same split.</p>
-    <div class="btns"><button class="btn pri" id="start">Start a split</button><a class="btn" href="?demo">See an example</a></div>
-    <p class="msg" id="home-msg" role="status"></p>
-    <h2 class="hh">Your splits</h2>
-    <ul class="recent" id="recent"></ul>
-    <p class="note" id="recent-empty">Splits you start or open on this device show up here.</p>
-  </section>
+.loading{color:var(--mute);padding:40px 0}
 
-  <div id="receipt-view" hidden>
-  <h1 id="title"></h1>
-  <p class="lede" id="lede"></p>
-  <nav class="modes" aria-label="View">
-    <button class="mode" data-mode="split" aria-pressed="true">Split</button>
-    <button class="mode" data-mode="edit" aria-pressed="false">Edit receipt</button>
-  </nav>
-
-  <div id="split-view">
-  <div class="people" id="people"></div>
-  <div class="check" id="check"></div>
-
-  <section class="settle" aria-label="Settle up">
-    <div class="hd">
-      <div><label for="payer">Paid by</label>&nbsp; <select id="payer"></select></div>
-      <div class="btns"><button class="btn pri" id="copy">Copy summary</button><button class="btn" id="share">Share link</button><button class="btn" id="reset">Reset</button></div>
-    </div>
-    <ul class="owes" id="owes"></ul>
-    <div class="msg" id="msg" role="status"></div>
-    <div class="sync" id="sync" role="status"></div>
-    <textarea id="fallback" hidden readonly aria-label="Summary text"></textarea>
-  </section>
-
-  <section class="receipt" aria-labelledby="rhead">
-    <h2 id="rhead"></h2>
-    <ul class="items" id="items"></ul>
-    <div class="foot mono" id="foot"></div>
-  </section>
-  <p class="note" id="note"></p>
-  </div>
-
-  <section class="edit" id="edit-view" hidden aria-label="Edit receipt">
-    <label>Shop<input id="r-title" data-ref="title" autocomplete="off"></label>
-    <h2>People</h2>
-    <ul id="e-people"></ul>
-    <button class="btn" data-act="add-person">Add person</button>
-    <h2>Items</h2>
-    <ul id="e-items"></ul>
-    <button class="btn" data-act="add-item">Add item</button>
-    <h2>Tax and totals</h2>
-    <label>Tax on the receipt ($)<input id="r-tax" data-ref="tax" type="number" inputmode="decimal" min="0" step="0.01" aria-describedby="e:tax"></label>
-    <span class="err" id="e:tax"></span>
-    <div class="foot mono" id="e-totals" style="margin-top:12px"></div>
-    <p class="errors" id="e-errors" role="status"></p>
-    <div class="btns">
-      <button class="btn pri" data-mode="split">Done — split it</button>
-    </div>
-  </section>
-  </div>
-</main>
-<script type="module" src="src/app.js"></script>
-</body>
-</html>
