@@ -10,6 +10,7 @@ import { summaryText } from "@/lib/summary";
 import { appendHistory, describeChanges, historyEntry } from "@/lib/history";
 import { remember } from "@/lib/recent";
 import useTwoTap from "./useTwoTap";
+import PeopleList from "./PeopleList";
 
 const BATCH_MS = 300;
 const POLL_MS = 4000;
@@ -152,9 +153,7 @@ export default function SplitClient({ initial }) {
   const f = (c) => formatMoney(c, S.currency);
   const members = S.members;
   const n = members.length;
-  const owed = C.members.map((m) => m.owedCents);
-  const max = Math.max(...owed, 1);
-  const assigned = sum(owed);
+  const assigned = sum(C.members.map((m) => m.owedCents));
   const payer = members.find((m) => m.id === S.paidBy);
   const warns = C.checks.filter((c) => c.level === "warn" && c.code !== "unassigned");
   const fees = S.items.filter((i) => i.kind === "fee");
@@ -186,23 +185,7 @@ export default function SplitClient({ initial }) {
       </p>
       <div className="split-cols">
       <aside className="split-side" aria-label="Totals">
-      <div className="people" id="people">
-        {members.map((m, k) => (
-          <div className="card" style={{ "--c": m.color }} key={m.id}>
-            <div className="who">
-              <i />
-              <span>{m.name}</span>
-            </div>
-            <div className="amt mono">{f(owed[k])}</div>
-            <div className="n">
-              {C.members[k].itemCount} item{C.members[k].itemCount === 1 ? "" : "s"}
-            </div>
-            <div className="bar">
-              <b style={{ width: `${(owed[k] / max) * 100}%` }} />
-            </div>
-          </div>
-        ))}
-      </div>
+      <PeopleList members={members} computed={C} paidBy={S.paidBy} format={f} />
       <div className="check" id="check">
         {C.unassignedCents > 0 ? (
           <>
@@ -221,6 +204,7 @@ export default function SplitClient({ initial }) {
 
       <section className="settle" aria-label="Settle up">
         <div className="hd">
+          <h2>Settle up</h2>
           <div>
             <label htmlFor="payer">Paid by</label>{" "}
             <select id="payer" value={payer?.id ?? ""} onChange={(e) => send({ op: "set_meta", paidBy: e.target.value })}>
@@ -231,23 +215,6 @@ export default function SplitClient({ initial }) {
                 </option>
               ))}
             </select>
-          </div>
-          <div className="btns">
-            <button className="btn pri" id="copy" onClick={() => copyText(summaryText(S, C), "Copied — paste it in the group chat.")}>
-              Copy summary
-            </button>
-            <button className="btn" id="copylink" onClick={() => copyText(window.location.href.split("#")[0], "Link copied — anyone with it can see and edit this split.")}>
-              Copy link
-            </button>
-            <button className="btn" id="reset" onClick={onReset}>
-              {resetArmed ? "Tap again to reset" : "Reset"}
-            </button>
-            <button className="btn" id="finish" onClick={() => {
-                send({ op: "mark_finished" });
-                setMsg("Marked finished. Later changes still save, and the timeline shows them.");
-              }}>
-              Mark finished
-            </button>
           </div>
         </div>
         <ul className="owes" id="owes">
@@ -260,7 +227,7 @@ export default function SplitClient({ initial }) {
             C.settleUp.map((s) => (
               <li key={s.from}>
                 <span>
-                  {members.find((m) => m.id === s.from).name} owes {payer.name}
+                  {members.find((m) => m.id === s.from).name} → {payer.name}
                 </span>
                 <span className="mono">{f(s.cents)}</span>
               </li>
@@ -272,6 +239,38 @@ export default function SplitClient({ initial }) {
             </li>
           )}
         </ul>
+        <div className="actions">
+          <button className="btn pri wide" id="copy" onClick={() => copyText(summaryText(S, C), "Copied — paste it in the group chat.")}>
+            Copy summary
+          </button>
+          <button className="btn" id="copylink" onClick={() => copyText(window.location.href.split("#")[0], "Link copied — anyone with it can see and edit this split.")}>
+            Copy link
+          </button>
+          <button
+            className="btn"
+            id="finish"
+            onClick={() => {
+              send({ op: "mark_finished" });
+              setMsg("Marked finished. Later changes still save, and the timeline shows them.");
+            }}
+          >
+            Mark finished
+          </button>
+          {/* ponytail: native <details> as the menu; it holds one rarely used, destructive action */}
+          <details className="more">
+            <summary className="btn" aria-label="More actions">⋯</summary>
+            <button
+              className="btn"
+              id="reset"
+              onClick={(e) => {
+                if (resetArmed) e.currentTarget.closest("details").open = false;
+                onReset();
+              }}
+            >
+              {resetArmed ? "Tap again to reset" : "Reset all shares"}
+            </button>
+          </details>
+        </div>
         <div className="msg" id="msg" role="status">
           {msg}
         </div>
@@ -283,7 +282,7 @@ export default function SplitClient({ initial }) {
             Finished <When at={S.finishedAt} />. Changes after that are flagged in the timeline below.
           </div>
         )}
-        <div className="link mono">{initial.demo ? "Example: changes stay in this tab." : initial.url}</div>
+        {initial.demo && <div className="link">Example: changes stay in this tab.</div>}
         {fallback != null && <textarea id="fallback" readOnly aria-label="Copy this text" value={fallback} ref={fallbackRef} />}
       </section>
       </aside>
