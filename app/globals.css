@@ -110,15 +110,7 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 .timeline .when{font-size:.8rem;color:var(--mute)}
 .timeline .tag{margin-left:8px;padding:0 6px;border-radius:6px;font-size:.72rem;color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent)}
 .timeline ul{margin:2px 0 0;padding-left:18px;font-size:.9rem}
-.newsplit{display:grid;gap:14px;max-width:640px}
-.newsplit h1{margin:4px 0}
 .edit textarea,.edit select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
 .edit select{min-height:44px}
-.items-table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line);border-radius:12px;font-size:14px}
-.items-table th,.items-table td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
-.items-table th:nth-child(n+3),.items-table td:nth-child(n+3){text-align:center;width:64px}
-.items-table td:nth-child(2){white-space:nowrap}
-.items-table input{width:20px;height:20px;accent-color:var(--edge)}
-.items-table tfoot td{font-weight:600;border-bottom:0}
 .copyrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .copyrow span{font-size:.85rem;color:var(--mute)}

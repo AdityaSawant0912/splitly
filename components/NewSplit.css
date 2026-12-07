@@ -1,0 +1,29 @@
+/* /new: same look as the split page. Form cards on the left, a sticky summary on the right from 1024px. */
+.wrap:has(#new-split),.topbar:has(+.wrap #new-split){max-width:1200px}
+.ns .lede{margin-bottom:18px}
+.ns-cols{display:grid;gap:16px}
+.ns-main{display:grid;gap:16px;align-content:start}
+.ns-card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+.ns-card h2{font-size:15px;margin:0;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.ns-card h2 .mono{font-size:13px;font-weight:500;color:var(--mute)}
+.edit.ns h2{margin:0}
+.ns .ns-people{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.ns-people li{display:flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;border:1px solid var(--line);font-size:14px;font-weight:600}
+.ns-people b{width:28px;height:28px;border-radius:50%;background:var(--c);color:#fff;font-size:12px;display:grid;place-items:center}
+.ns .ns-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.ns-list li{display:flex;align-items:center;gap:6px;min-height:48px;border-bottom:1px solid var(--line)}
+.ns-list .nm{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ns-list .price{width:84px;text-align:right;font-weight:700;font-size:14px;white-space:nowrap}
+.ns-tog{min-height:32px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:12px;font-weight:600;color:var(--mute)}
+.ns-tog[aria-pressed=true]{border-color:var(--edge);background:color-mix(in srgb,var(--edge) 14%,transparent);color:var(--ink)}
+.ns-sum{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.ns-sum div{display:flex;justify-content:space-between;gap:12px}
+.ns-sum .g{color:var(--ink);font-weight:600;font-size:16px;border-top:1px dashed var(--line);padding-top:6px;margin-top:2px}
+.ns-go{width:100%}
+.ns .err:empty{display:none}
+@media (min-width:1024px){
+  .wrap:has(#new-split),.topbar:has(+.wrap #new-split){padding-inline:24px}
+  .ns-cols{grid-template-columns:minmax(0,1fr) clamp(320px,30vw,380px);gap:24px;align-items:start}
+  .ns-side{position:sticky;top:20px}
+}
+.ns input,.ns select{color:var(--ink)}
