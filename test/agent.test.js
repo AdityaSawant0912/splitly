@@ -184,3 +184,15 @@ test("openapi.json and llms.txt", () => {
   const txt = llmsText();
   for (const op of ["set_members", "reset_shares", "/api/splits", "/openapi.json"]) assert.ok(txt.includes(op), op);
 });
+
+test("llms.txt: the top is enough on its own, and its example is valid", async () => {
+  const { EXAMPLE_CREATE } = await import("../lib/llms.js");
+  const top = llmsText().split("\n").slice(0, 60).join("\n");
+  for (const s of ["/api/mcp", "/api/splits", "create_split", ...["set_members", "set_shares", "share_all", "add_item", "update_item", "remove_item", "add_member", "rename_member", "remove_member", "set_tax", "set_meta", "reset_shares"].map((o) => `\`${o}\``)])
+    assert.ok(top.includes(s), s);
+  const block = top.split("```json\n")[1].split("\n```")[0];
+  assert.deepEqual(JSON.parse(block), EXAMPLE_CREATE);
+  const r = await createSplit(fakeDb(), structuredClone(EXAMPLE_CREATE));
+  assert.equal(r.status, 201);
+  assert.deepEqual(warns(r.body.computed), []);
+});

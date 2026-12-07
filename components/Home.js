@@ -15,7 +15,8 @@ const MESSAGES = {
 };
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
-export default function Home() {
+export default function Home({ appUrl }) {
+  const host = appUrl.replace(/^https?:\/\//, "");
   const router = useRouter();
   const [list, setList] = useState(null); // null until localStorage is read (client only)
   const [message, setMessage] = useState("");
@@ -66,6 +67,19 @@ export default function Home() {
       <p className="msg" id="home-msg" role="status">
         {message}
       </p>
+      <section className="agents" aria-labelledby="agents-h">
+        <h2 className="hh" id="agents-h">Use it from your AI agent</h2>
+        <p>
+          Agents: read <a href="/llms.txt">{`${host}/llms.txt`}</a>. It has everything needed to create a split from a receipt in one call.
+        </p>
+        <p>
+          MCP server: <code className="mono">{`${appUrl}/api/mcp`}</code>. In Claude, open Settings → Connectors → Add custom connector and paste it, then
+          send a receipt photo and everyone&apos;s names.
+        </p>
+        <p>
+          REST API: <code className="mono">{`${appUrl}/api/splits`}</code>, described at <a href="/openapi.json">{`${host}/openapi.json`}</a>.
+        </p>
+      </section>
       <h2 className="hh">Your splits</h2>
       <ul className="recent" id="recent">
         {list?.map((e) => (

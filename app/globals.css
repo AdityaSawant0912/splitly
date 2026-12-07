@@ -117,3 +117,6 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
 @media (prefers-reduced-motion:reduce){.row.flash{animation:none;outline:2px solid color-mix(in srgb,var(--edge) 40%,transparent)}}
 .site-foot{max-width:760px;margin:32px auto 24px;padding:0 16px;font-size:.8rem;color:var(--mute);display:flex;gap:16px;flex-wrap:wrap}
 .site-foot a{color:inherit}
+.agents p{margin:6px 0}
+.agents code{font-size:.85em;overflow-wrap:anywhere}
+.agents a{color:var(--edge)}

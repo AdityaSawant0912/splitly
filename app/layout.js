@@ -14,6 +14,11 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+      <head>
+        {/* For agents and crawlers that look for machine-readable docs. */}
+        <link rel="alternate" type="text/plain" href="/llms.txt" title="Splitly for LLMs" />
+        <link rel="service-desc" type="application/json" href="/openapi.json" />
+      </head>
       <body>
         <header className="topbar">
           <Link className="brand" href="/">
