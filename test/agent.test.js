@@ -275,3 +275,11 @@ test("live MongoDB round-trip", { skip: !process.env.MONGODB_URI && "MONGODB_URI
     await globalThis.__splitlyMongo.close();
   }
 });
+
+test("timeline tells same-named items apart", async () => {
+  const { describeChanges } = await import("../lib/history.js");
+  const s = buildSplit(CreateSplit.parse({ title: "t", members: ["A", "B"], defaultShares: "everyone", items: [{ name: "Ginger", priceCents: 100 }, { name: "Ginger", priceCents: 120 }, { name: "Milk", priceCents: 300 }] }));
+  const t = applyOps(s, [{ op: "set_members", items: { ids: ["ginger-2"] }, remove: ["B"] }, { op: "update_item", id: "milk", fields: { priceCents: 350 } }]);
+  assert.deepEqual(describeChanges(s, t), ["Milk: price $3.00 → $3.50", "Ginger (#2): removed B"]);
+  assert.deepEqual(describeChanges(s, applyOps(s, [{ op: "remove_item", id: "ginger" }])), ['Removed item "Ginger (#1)"']);
+});

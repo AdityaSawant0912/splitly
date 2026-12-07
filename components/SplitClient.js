@@ -420,12 +420,17 @@ export default function SplitClient({ initial }) {
   );
 }
 
-// Stored in UTC, shown in the viewer's local time. The server renders in its own zone, so the text may differ at hydration.
+// Stored in UTC, shown in the viewer's local time. The server doesn't know the viewer's zone (and
+// suppressHydrationWarning would keep its text), so the first render says UTC explicitly and the
+// browser swaps in local time after hydration.
 function When({ at }) {
-  const d = new Date(at);
+  const iso = new Date(at).toISOString();
+  const utc = `${iso.replace("T", " ").slice(0, 16)} UTC`;
+  const [local, setLocal] = useState(null);
+  useEffect(() => setLocal(new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })), [iso]);
   return (
-    <time dateTime={d.toISOString()} title={`${d.toISOString().replace("T", " ").slice(0, 16)} UTC`} suppressHydrationWarning>
-      {d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+    <time dateTime={iso} title={utc}>
+      {local ?? utc}
     </time>
   );
 }
