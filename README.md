@@ -15,3 +15,4 @@ Split a shared shopping receipt between housemates, exact to the cent.
 | [003 Settle up & share](docs/prds/003-settle-up/status.md) | Done |
 | [004 Receipt input](docs/prds/004-receipt-input/status.md) | Done |
 | [005 Shared receipts](docs/prds/005-shared-receipts/status.md) | Done |
+| [006 Home page](docs/prds/006-home/status.md) | Done |

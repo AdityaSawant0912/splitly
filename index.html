@@ -99,10 +99,36 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
 .errors{color:var(--warn);font-weight:600;font-size:14px;margin:10px 0}
 .errors:empty{display:none}
 .danger{color:var(--warn)}
+
+.bar{max-width:860px;margin:0 auto;padding:14px max(4vw,14px) 0}
+.brand{font-weight:700;font-size:18px;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.brand::before{content:"";width:14px;height:18px;border-radius:2px;background:var(--edge);clip-path:polygon(0 0,100% 0,100% 85%,83% 100%,67% 85%,50% 100%,33% 85%,17% 100%,0 85%)}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}
+.hh{font-size:17px;margin:34px 0 10px}
+.home .msg{color:var(--warn);font-weight:600}
+.recent{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.recent li{display:flex;gap:8px;align-items:stretch;background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.recent a{flex:1;display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 14px;color:inherit;text-decoration:none;border-radius:12px}
+.recent a:hover{background:color-mix(in srgb,var(--edge) 6%,transparent)}
+.recent .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent .meta{grid-column:1/-1;font-size:13px;color:var(--mute)}
+.recent .tool{align-self:center;margin-right:6px}
 </style>
 </head>
 <body>
+<header class="bar"><a class="brand" href="./">Splitly</a></header>
 <main class="wrap">
+  <section class="home" id="home-view" hidden>
+    <h1>Split the shop, exact to the cent.</h1>
+    <p class="lede">Type in a shared receipt, tap who had what, and Splitly works out what everyone owes the person who paid — tax, bottle deposits and coupons included. Share one link and the whole house sees the same split.</p>
+    <div class="btns"><button class="btn pri" id="start">Start a split</button><a class="btn" href="?demo">See an example</a></div>
+    <p class="msg" id="home-msg" role="status"></p>
+    <h2 class="hh">Your splits</h2>
+    <ul class="recent" id="recent"></ul>
+    <p class="note" id="recent-empty">Splits you start or open on this device show up here.</p>
+  </section>
+
+  <div id="receipt-view" hidden>
   <h1 id="title"></h1>
   <p class="lede" id="lede"></p>
   <nav class="modes" aria-label="View">
@@ -148,10 +174,9 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
     <p class="errors" id="e-errors" role="status"></p>
     <div class="btns">
       <button class="btn pri" data-mode="split">Done — split it</button>
-      <button class="btn" data-act="demo">Load demo receipt</button>
-      <button class="btn danger" data-act="new">Start new receipt</button>
     </div>
   </section>
+  </div>
 </main>
 <script type="module" src="src/app.js"></script>
 </body>

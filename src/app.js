@@ -7,21 +7,24 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 // ponytail: not crypto.randomUUID — that's missing on plain-http LAN hosts. Collisions irrelevant at receipt scale.
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-const KEY = "splitly:v1";
 const MAX_SHARES = 9;
 const PALETTE = ["#e4572e", "#2f6fde", "#1a9a6b", "#c27c00", "#9b4dca", "#d13f7a", "#0f8b8d", "#6b7a1f"];
 
 // ---------- state ----------
-// S = { receipt, w: { itemId: { personId: shares } }, payer: personId, mode: "split" | "edit" }
+// S = { receipt, w: { itemId: { personId: shares } }, payer: personId, mode: "split" | "edit",
+//       share: id (null only for the example), shared: synced to the server? }
+// null while the home page is showing.
 
-const demoState = () => ({ receipt: structuredClone(demo), w: {}, payer: demo.payer, mode: "split" });
-const blankState = () => {
+const demoState = () => ({ receipt: structuredClone(demo), w: {}, payer: demo.payer, mode: "split", share: null, shared: false });
+const blankState = (share) => {
   const me = { id: uid(), name: "", color: PALETTE[0] };
   return {
     receipt: { id: uid(), title: "", tax: 0, people: [me], items: [blankItem()] },
     w: {},
     payer: me.id,
     mode: "edit",
+    share,
+    shared: false,
   };
 };
 const blankItem = () => ({ id: uid(), name: "", price: NaN, taxable: false, deposit: 0, coupon: 0, extra: false });
@@ -61,25 +64,87 @@ function sanitize(s) {
   const payer = receipt.people.some((p) => p.id === s.payer) ? s.payer : receipt.people[0]?.id;
   const mode = s.mode === "edit" || validate(receipt).length ? "edit" : "split";
   const share = typeof s.share === "string" && SHARE_ID.test(s.share) ? s.share : null;
-  return { receipt, w, payer, mode, share };
+  return { receipt, w, payer, mode, share, shared: !!(share && s.shared) };
 }
 
-function load() {
+// ---------- local storage ----------
+// splitly:r:<id> one split · splitly:demo the example · splitly:recent the home list
+const keyFor = (share) => (share ? "splitly:r:" + share : "splitly:demo");
+const RECENT = "splitly:recent";
+
+function readJSON(key) {
   try {
-    return sanitize(JSON.parse(localStorage.getItem(KEY))) ?? demoState();
+    return JSON.parse(localStorage.getItem(key));
   } catch {
-    return demoState();
+    return null;
   }
 }
-const saveLocal = () => {
+function writeJSON(key, value) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(S));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {}
+}
+const readState = (share) => sanitize(readJSON(keyFor(share)));
+
+function readRecent() {
+  const list = readJSON(RECENT);
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((e) => e && typeof e.id === "string" && SHARE_ID.test(e.id) && typeof e.title === "string" && Number.isFinite(e.at))
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      total: Number.isFinite(e.total) ? e.total : null,
+      people: Number.isInteger(e.people) && e.people >= 0 ? e.people : 0,
+      shared: e.shared === true,
+      at: e.at,
+    }));
+}
+
+// Keep the home list in step with a split's latest local save.
+function remember(state) {
+  if (!state.share) return; // the example isn't one of "your splits"
+  const r = state.receipt;
+  const entry = {
+    id: state.share,
+    title: r.title.trim(),
+    total: validate(r).length ? null : itemTotals(r).grandTotal,
+    people: r.people.length,
+    shared: state.shared,
+    at: Date.now(),
+  };
+  // ponytail: no cap. Evicting would delete splits that exist nowhere else; a split is a few KB.
+  writeJSON(RECENT, [entry, ...readRecent().filter((e) => e.id !== entry.id)]);
+}
+
+function forget(id) {
+  localStorage.removeItem(keyFor(id));
+  writeJSON(
+    RECENT,
+    readRecent().filter((e) => e.id !== id),
+  );
+}
+
+const writeState = (state) => {
+  writeJSON(keyFor(state.share), state);
+  remember(state);
 };
+const saveLocal = () => writeState(S);
 const save = () => {
   saveLocal();
-  if (S.share) schedulePush();
+  if (S.shared) schedulePush();
 };
+
+// Before PRD 006 a browser held one receipt under splitly:v1. Move it into the list.
+function migrateV1() {
+  const old = sanitize(readJSON("splitly:v1"));
+  if (old) {
+    const share = old.share ?? newShareId();
+    if (!readState(share)) writeState({ ...old, share, shared: !!old.share });
+  }
+  localStorage.removeItem("splitly:v1");
+  localStorage.removeItem("splitly:costco-1206"); // PRD 002/003 builds
+}
 
 // ---------- sharing (PRD 005) ----------
 // The share id is the only key to a shared receipt, so it must be unguessable: 128 random bits.
@@ -117,23 +182,34 @@ addEventListener("pagehide", () => {
   if (pushTimer) fetch(api(S.share), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(S), keepalive: true });
 });
 
-async function loadShared(id) {
+// Local copy first (instant, works offline), then the server copy for shared splits.
+async function openSplit(id) {
+  const local = readState(id);
+  if (local) showSplit(local);
+  if (local && !local.shared) return; // never shared: only this browser has it
   try {
     const res = await fetch(api(id));
-    if (!res.ok) throw new Error(res.status);
-    const next = sanitize({ ...(await res.json()).data, share: id, mode: "split" });
+    if (res.status === 404) throw new Error("missing");
+    if (!res.ok) throw new Error("server");
+    const next = sanitize({ ...(await res.json()).data, share: id, shared: true, mode: local?.mode ?? "split" });
     if (!next) throw new Error("bad data");
-    S = next;
-    open.clear();
-    renderAll();
+    showSplit(next);
     saveLocal(); // not save(): re-uploading what we just fetched could clobber a newer edit
     setSync("Shared — changes save for everyone with the link");
-  } catch {
-    setSync("Couldn't open that shared receipt — showing your local copy");
+  } catch (err) {
+    if (!local)
+      return showHome(
+        err.message === "missing" ? "Couldn't find that split. It may not have been shared." : "Couldn't open that split — check your connection.",
+      );
+    setSync(
+      err.message === "missing"
+        ? "This split isn't on the server any more — showing your copy"
+        : "Offline — showing your copy; changes sync when you're back",
+    );
   }
 }
 
-let S = load();
+let S = null;
 const open = new Set(); // items with the Uneven panel open
 const R = () => S.receipt;
 const payerIndex = () => Math.max(0, R().people.findIndex((p) => p.id === S.payer));
@@ -171,7 +247,9 @@ function renderReceipt(T) {
   $("rhead").innerHTML = `<span>${onReceipt} receipt item${onReceipt === 1 ? "" : "s"}${T.extras.map((e) => " + " + esc(e.name)).join("")}</span><span class="mono">${f(T.grandTotal)}</span>`;
   $("foot").innerHTML = footHTML(T);
   const rate = T.taxBase ? ((T.tax / T.taxBase) * 100).toFixed(2) + "%" : "0%";
-  $("note").textContent = `Tax works out to ${rate} on taxable items, charged on full price before coupons, and stays with each taxable item. Per-person amounts are rounded so they always add up to the exact total. Your receipt and choices are saved in this browser only.`;
+  $("note").textContent = `Tax works out to ${rate} on taxable items, charged on full price before coupons, and stays with each taxable item. Per-person amounts are rounded so they always add up to the exact total. ${
+    S.shared ? "Saved online: anyone with the link can see and edit it." : "Saved in this browser only until you share it."
+  }`;
 }
 
 function renderItems(T) {
@@ -300,14 +378,16 @@ $("copy").onclick = () =>
   copyText(summary({ ...R(), title: R().title.trim() || "Receipt" }, S.w, payerIndex()), "Copied — paste it in the group chat.");
 
 $("share").onclick = async () => {
-  const fresh = !S.share;
-  if (fresh) S.share = newShareId();
+  const before = { share: S.share, shared: S.shared };
+  S.share ??= newShareId(); // the example gets an id when first shared
+  S.shared = true;
   if (!(await push())) {
-    if (fresh) S.share = null;
+    Object.assign(S, before);
     $("msg").textContent = "Couldn't create a share link — sharing needs the server's database.";
     return;
   }
   saveLocal(); // push() just uploaded it
+  renderReceipt(itemTotals(R())); // note text changes once shared
   history.replaceState(null, "", "?r=" + S.share);
   await copyText(location.href, "Link copied — anyone with it can see and edit this split.");
 };
@@ -471,30 +551,10 @@ $("edit-view").addEventListener("click", (e) => {
       document.querySelector('[data-act="add-item"]').focus();
       break;
     default:
-      return; // "new" and "demo" replace the receipt: two-tap handlers below
+      return;
   }
   save();
 });
-
-function replaceReceipt(act, armedLabel, next) {
-  const btn = document.querySelector(`[data-act="${act}"]`);
-  btn.addEventListener(
-    "click",
-    twoTap(btn, armedLabel, () => {
-      S = next(); // new receipt: not shared
-      history.replaceState(null, "", location.pathname);
-      setSync("");
-      open.clear();
-      renderAll();
-      save();
-    }),
-  );
-}
-replaceReceipt("new", "Tap again to clear everything", () => {
-  setTimeout(() => focusRef(`person:${S.receipt.people[0].id}:name`));
-  return blankState();
-});
-replaceReceipt("demo", "Tap again to replace your receipt", () => ({ ...demoState(), mode: "edit" }));
 
 // ---------- mode switch ----------
 
@@ -526,10 +586,76 @@ function renderAll() {
   else renderSplit();
 }
 
-renderAll();
-const sharedId = new URLSearchParams(location.search).get("r");
-if (sharedId && SHARE_ID.test(sharedId)) loadShared(sharedId);
-else if (S.share) {
-  history.replaceState(null, "", "?r=" + S.share);
-  setSync("Shared — changes save for everyone with the link");
+// ---------- pages ----------
+
+function showSplit(state) {
+  S = state;
+  open.clear();
+  $("home-view").hidden = true;
+  $("receipt-view").hidden = false;
+  setSync(S.shared ? "Shared — changes save for everyone with the link" : "");
+  renderAll();
 }
+
+const dateFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+function showHome(message = "") {
+  S = null;
+  document.title = "Splitly";
+  $("receipt-view").hidden = true;
+  $("home-view").hidden = false;
+  if (location.search) history.replaceState(null, "", location.pathname);
+  $("home-msg").textContent = message;
+  renderRecent();
+}
+
+function renderRecent() {
+  const list = readRecent();
+  $("recent-empty").hidden = list.length > 0;
+  $("recent").innerHTML = list
+    .map((e) => {
+      const title = e.title || "Untitled split";
+      const meta = [
+        `${e.people} ${e.people === 1 ? "person" : "people"}`,
+        e.shared ? "Shared" : "This device only",
+        dateFmt.format(e.at),
+      ].join(" · ");
+      return `<li><a href="?r=${encodeURIComponent(e.id)}"><span class="nm">${esc(title)}</span><span class="mono">${Number.isFinite(e.total) ? f(e.total) : "—"}</span><span class="meta">${meta}</span></a><button class="tool danger" data-forget="${esc(e.id)}" aria-label="Remove ${esc(title)} from this device">Remove</button></li>`;
+    })
+    .join("");
+}
+
+// Remove: two taps, since an unshared split exists nowhere else.
+$("recent").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-forget]");
+  if (!b) return;
+  if (b.dataset.armed) {
+    forget(b.dataset.forget);
+    renderRecent();
+    (document.querySelector("#recent [data-forget]") ?? $("start")).focus();
+    return;
+  }
+  b.dataset.armed = "1";
+  b.textContent = "Tap again";
+  setTimeout(() => {
+    if (b.isConnected) {
+      delete b.dataset.armed;
+      b.textContent = "Remove";
+    }
+  }, 3000);
+});
+
+$("start").onclick = () => {
+  const state = blankState(newShareId());
+  writeState(state);
+  location.assign("?r=" + state.share); // a real navigation, so Back returns home
+};
+
+// ---------- boot ----------
+
+migrateV1();
+const params = new URLSearchParams(location.search);
+const rid = params.get("r");
+if (rid && SHARE_ID.test(rid)) openSplit(rid);
+else if (params.has("demo")) showSplit(readState(null) ?? demoState());
+else showHome(rid ? "That link doesn't look right." : "");
