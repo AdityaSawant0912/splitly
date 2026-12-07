@@ -1,0 +1,14 @@
+# Splitly
+
+Split a shared shopping receipt between housemates, exact to the cent.
+
+- Plan: [docs/plan.md](docs/plan.md)
+- Original prototype: [docs/prototype.html](docs/prototype.html) (open in a browser)
+- PRDs: [docs/prds/](docs/prds/) — each has `spec.md`, `plan.md`, `status.md`
+
+| PRD | Status |
+|---|---|
+| [001 Split engine](docs/prds/001-split-engine/status.md) | Not started |
+| [002 Split UI](docs/prds/002-split-ui/status.md) | Not started |
+| [003 Settle up & share](docs/prds/003-settle-up/status.md) | Not started |
+| [004 Receipt input](docs/prds/004-receipt-input/status.md) | Not started |

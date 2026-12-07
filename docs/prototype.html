@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Costco Receipt Split</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE: practical house-share money tool, friendly, exact to the cent
+   IDEA: the till receipt itself, each line stamped with who shares it
+   PICTURE: five live totals on top, the receipt strip below with tap chips
+   COLOUR and TYPE: thermal white + ink, receipt-edge teal; one colour per housemate; Inter Tight + DM Mono for figures
+   LAYOUT: totals grid, settle-up bar, then the receipt list in one column */
+:root{color-scheme:light dark;--bg:light-dark(#eef2f2,#0f1213);--paper:light-dark(#ffffff,#1a1e20);--ink:light-dark(#16191b,#eef1f2);--mute:light-dark(#5d666b,#9aa4a9);--line:light-dark(#dfe5e6,#2b3134);--edge:light-dark(#2f8f9d,#53b4c2);--warn:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Inter Tight",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:860px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,14px) 60px}
+.mono{font-family:"DM Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit}
+button:focus-visible,select:focus-visible{outline:3px solid var(--edge);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:balance;letter-spacing:-.01em}
+.lede{color:var(--mute);margin:0 0 22px;max-width:60ch}
+.people{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 12px 12px;position:relative;overflow:hidden}
+.card::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:var(--c)}
+.card .who{font-weight:600;font-size:15px;display:flex;align-items:center;gap:6px}
+.card .who i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.card .amt{font-size:clamp(22px,3.6vw,30px);font-weight:500;margin:4px 0 2px;white-space:nowrap}
+.card .n{font-size:13px;color:var(--mute)}
+.card .bar{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+.card .bar b{display:block;height:100%;background:var(--c);width:0;transition:width .3s}
+@media(max-width:640px){.people{grid-template-columns:repeat(2,minmax(0,1fr))}.card:last-child{grid-column:span 2}}
+.check{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:14px 2px 0;font-size:14px;color:var(--mute)}
+.check .ok{color:var(--edge);font-weight:600}.check .bad{color:var(--warn);font-weight:600}
+</style>
+<h1>Costco run, split five ways</h1>
+<p class="lede">Every item starts shared by all five. Tap names to take people off an item, or use <b>Uneven</b> for things like 2 shares vs 1. Tax and bottle deposits stay with the item they belong to. The $71 membership is at the bottom, shared by all five.</p>
+<div class="people" id="people"></div>
+<div class="check" id="check"></div>
+
+<style>
+.settle{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:18px 0 26px}
+.settle .hd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.settle label{font-weight:600}
+select{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+.owes{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px}
+.owes li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px dashed var(--line)}
+.owes li span:last-child{white-space:nowrap}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+.btn.pri{background:var(--edge);border-color:var(--edge);color:#fff}
+.msg{font-size:14px;color:var(--edge);min-height:1.2em;margin-top:6px}
+textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px}
+</style>
+<section class="settle">
+  <div class="hd">
+    <div><label for="payer">Paid by</label>&nbsp; <select id="payer"></select></div>
+    <div class="btns"><button class="btn pri" id="copy">Copy summary</button><button class="btn" id="reset">Reset</button></div>
+  </div>
+  <ul class="owes" id="owes"></ul>
+  <div class="msg" id="msg" role="status"></div>
+  <textarea id="fallback" hidden readonly aria-label="Summary text"></textarea>
+</section>
+
+<style>
+.receipt{background:var(--paper);border-radius:6px;border-inline:8px solid color-mix(in srgb,var(--edge) 35%,var(--paper));box-shadow:0 1px 0 var(--line),0 10px 30px -18px rgba(0,0,0,.35)}
+.receipt h2{font-size:15px;font-weight:600;margin:0;padding:14px 16px;border-bottom:1px dashed var(--line);display:flex;justify-content:space-between}
+.items{list-style:none;margin:0;padding:0}
+.row{padding:12px 16px;border-bottom:1px dashed var(--line)}
+.row.none{background:color-mix(in srgb,var(--warn) 8%,transparent)}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.nm{font-weight:600}
+.tot{font-size:16px;white-space:nowrap}
+.sub{font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:1px}
+.sub .each{white-space:nowrap}
+.none .each{color:var(--warn);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.chip{min-height:38px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:transparent;cursor:pointer;font-size:14px;font-weight:500;color:var(--mute);display:inline-flex;align-items:center;gap:5px}
+.chip[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
+.chip sup{font-size:11px;background:rgba(255,255,255,.3);border-radius:6px;padding:0 4px;line-height:16px}
+.tool{min-height:38px;padding:0 10px;border:0;background:none;color:var(--edge);font-size:14px;font-weight:600;cursor:pointer}
+.unev{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:8px}
+.unev[hidden]{display:none}
+.st{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid var(--line);border-radius:10px;padding:3px 3px 3px 10px;font-size:14px}
+.st span{display:flex;align-items:center;gap:6px}.st i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.st div{display:flex;align-items:center}
+.st button{width:38px;height:38px;border:0;border-radius:8px;background:var(--bg);cursor:pointer;font-size:18px}
+.st b{width:26px;text-align:center}
+.foot{padding:14px 16px;font-size:14px;color:var(--mute);display:grid;gap:3px}
+.foot div{display:flex;justify-content:space-between}
+.foot .g{color:var(--ink);font-weight:600;font-size:16px;border-top:1px dashed var(--line);padding-top:6px;margin-top:4px}
+.note{font-size:13px;color:var(--mute);margin-top:14px}
+</style>
+<section class="receipt">
+  <h2><span>17 receipt items + membership</span><span class="mono">$389.35</span></h2>
+  <ul class="items" id="items"></ul>
+  <div class="foot mono">
+    <div><span>Subtotal</span><span>$302.32</span></div>
+    <div><span>Tax</span><span>$16.03</span></div>
+    <div><span>Receipt total</span><span>$318.35</span></div>
+    <div><span>Membership fee</span><span>$71.00</span></div>
+    <div class="g"><span>Grand total</span><span>$389.35</span></div>
+  </div>
+</section>
+<p class="note">Tax is 8.75% on items marked taxable (A), charged on the full price before the $7 Ghost coupon, which is how the receipt reaches $16.03. Per-person amounts are rounded so they always add up to the exact total. Your choices are saved in this browser only.</p>
+</div>
+
+<script>
+{
+const P=[["Chirag","#e4572e"],["Aditya","#2f6fde"],["Mayuresh","#1a9a6b"],["Chinmay","#c27c00"],["Arya","#9b4dca"]];
+const TAX=16.03,TAXBASE=183.23,TOTAL=389.35;
+const I=[
+ ["nv","NV Protein",14.99],["choc","KS Belgian Chocolate",19.99,{t:1}],["taco","Street Tacos",16.03],
+ ["sb1","KS Shortbread",24.99],["sb2","KS Shortbread",24.99],["tide","Tide Pods",29.99,{t:1}],
+ ["pine","Pineapple",2.99],["sang","KS Sangria",7.49,{t:1,d:.05}],["trash","KS 4 gal trash bags",11.49,{t:1}],
+ ["tira","Tiramisu",10.79],["pn1","KS Paneer",6.99],["pn2","KS Paneer",6.99],["pn3","KS Paneer",6.99],["pn4","KS Paneer",6.99],
+ ["mon","Monster Ultra",43.99,{t:1,d:1.2}],["rb","Red Bull",42.29,{t:1,d:1.2}],["gh","Ghost Energy",27.99,{t:1,d:.9,c:7}],
+ ["mem","Membership fee (added)",71]
+].map(([id,name,p,o={}])=>{const tax=o.t?p*TAX/TAXBASE:0;return{id,name,p,d:o.d||0,c:o.c||0,tax,total:p+(o.d||0)-(o.c||0)+tax}});
+const KEY="costco-split-1206";
+const fresh=()=>({w:Object.fromEntries(I.map(i=>[i.id,[1,1,1,1,1]])),payer:1});
+let S=fresh();
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.w){I.forEach(i=>{if(Array.isArray(s.w[i.id])&&s.w[i.id].length===5)S.w[i.id]=s.w[i.id]});if(s.payer>=0&&s.payer<5)S.payer=s.payer}}catch(e){}
+const open=new Set();
+const $=id=>document.getElementById(id);
+const f=n=>"$"+n.toFixed(2);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+function calc(){
+ const exact=[0,0,0,0,0],cnt=[0,0,0,0,0],list=[[],[],[],[],[]];let un=0;
+ I.forEach(i=>{const w=S.w[i.id],sum=w.reduce((a,b)=>a+b,0);
+  if(!sum){un+=i.total;return}
+  w.forEach((x,k)=>{if(x){const v=i.total*x/sum;exact[k]+=v;cnt[k]++;list[k].push(i.name+(sum>1?(x/sum===1?"":" ("+(w.every(y=>y===0||y===x)?"1/"+(sum/x):x+"/"+sum)+")"):""))}})});
+ const target=Math.round((TOTAL-un)*100);
+ const cents=exact.map(v=>Math.floor(v*100+1e-6));let left=target-cents.reduce((a,b)=>a+b,0);
+ exact.map((v,k)=>[v*100-cents[k],k]).sort((a,b)=>b[0]-a[0]).forEach(([r,k])=>{if(left>0&&exact[k]>0){cents[k]++;left--}});
+ return{amt:cents.map(c=>c/100),cnt,list,un};
+}
+
+function renderItems(){
+ $("items").innerHTML=I.map(i=>{const w=S.w[i.id],sum=w.reduce((a,b)=>a+b,0);
+  const bits=[f(i.p)];if(i.c)bits.push("−"+f(i.c)+" coupon");if(i.d)bits.push("+"+f(i.d)+" deposit");if(i.tax)bits.push("+"+f(i.tax)+" tax");
+  const uneven=w.some(x=>x>1);
+  const each=!sum?"Nobody assigned":uneven?"Uneven split":sum===5?f(i.total/5)+" each · all 5":f(i.total/sum)+" each · "+sum+" "+(sum===1?"person":"people");
+  return `<li class="row${sum?"":" none"}" data-id="${i.id}">
+   <div class="top"><span class="nm">${i.name}</span><span class="tot mono">${f(i.total)}</span></div>
+   <div class="sub"><span class="mono">${bits.join(" ")}</span><span class="each">${each}</span></div>
+   <div class="chips">${P.map(([n,c],k)=>`<button class="chip" style="--c:${c}" data-k="${k}" aria-pressed="${w[k]>0}">${n}${w[k]>1?`<sup>×${w[k]}</sup>`:""}</button>`).join("")}
+    <button class="tool" data-a="all">All</button><button class="tool" data-a="unev" aria-expanded="${open.has(i.id)}">Uneven</button></div>
+   <div class="unev"${open.has(i.id)?"":" hidden"}>${P.map(([n,c],k)=>`<div class="st" style="--c:${c}"><span><i></i>${n}</span><div><button data-s="-1" data-k="${k}" aria-label="One less share for ${n}">−</button><b class="mono">${w[k]}</b><button data-s="1" data-k="${k}" aria-label="One more share for ${n}">+</button></div></div>`).join("")}</div>
+  </li>`}).join("");
+}
+
+function renderTotals(){
+ const r=calc(),max=Math.max(...r.amt,1);
+ $("people").innerHTML=P.map(([n,c],k)=>`<div class="card" style="--c:${c}"><div class="who"><i></i>${n}</div><div class="amt mono">${f(r.amt[k])}</div><div class="n">${r.cnt[k]} item${r.cnt[k]===1?"":"s"}</div><div class="bar"><b style="width:${r.amt[k]/max*100}%"></b></div></div>`).join("");
+ const sum=r.amt.reduce((a,b)=>a+b,0);
+ $("check").innerHTML=r.un>0.004
+  ?`<span class="bad">${f(r.un)} not assigned to anyone</span><span>Assigned: ${f(sum)} of ${f(TOTAL)}</span>`
+  :`<span class="ok">Adds up to ${f(sum)}</span><span>receipt + membership</span>`;
+ $("owes").innerHTML=P.map(([n],k)=>k===S.payer||!r.amt[k]?"":`<li><span>${n} owes ${P[S.payer][0]}</span><span class="mono">${f(r.amt[k])}</span></li>`).join("")||`<li><span>Nobody owes ${P[S.payer][0]} anything</span><span></span></li>`;
+ return r;
+}
+
+function render(){renderItems();renderTotals();save()}
+
+$("payer").innerHTML=P.map(([n],k)=>`<option value="${k}">${n}</option>`).join("");
+$("payer").value=S.payer;
+$("payer").onchange=e=>{S.payer=+e.target.value;renderTotals();save()};
+
+$("items").addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;const id=b.closest(".row").dataset.id,w=S.w[id];
+ if(b.dataset.a==="all"){S.w[id]=[1,1,1,1,1]}
+ else if(b.dataset.a==="unev"){open.has(id)?open.delete(id):open.add(id)}
+ else if(b.dataset.s){const k=+b.dataset.k;w[k]=Math.max(0,Math.min(9,w[k]+ +b.dataset.s))}
+ else if(b.dataset.k){const k=+b.dataset.k;w[k]=w[k]?0:1}
+ render();
+});
+
+$("copy").onclick=async()=>{
+ const r=calc();
+ const lines=["Costco split — total "+f(TOTAL)+" (paid by "+P[S.payer][0]+")",""];
+ P.forEach(([n],k)=>{lines.push(n+": "+f(r.amt[k])+(k===S.payer?" (paid)":""));if(r.list[k].length)lines.push("  "+r.list[k].join(", "))});
+ if(r.un>0.004)lines.push("","Unassigned: "+f(r.un));
+ lines.push("","Settle up:");P.forEach(([n],k)=>{if(k!==S.payer&&r.amt[k])lines.push(n+" → "+P[S.payer][0]+": "+f(r.amt[k]))});
+ const t=lines.join("\n");
+ try{await navigator.clipboard.writeText(t);$("msg").textContent="Copied — paste it in the group chat.";$("fallback").hidden=true}
+ catch(err){$("fallback").value=t;$("fallback").hidden=false;$("fallback").select();$("msg").textContent="Copy was blocked here, so select the text below and copy it."}
+};
+
+let armed=0;
+$("reset").onclick=()=>{
+ if(!armed){armed=1;$("reset").textContent="Tap again to reset";setTimeout(()=>{armed=0;$("reset").textContent="Reset"},3000);return}
+ armed=0;$("reset").textContent="Reset";const p=S.payer;S=fresh();S.payer=p;open.clear();render();$("msg").textContent="Back to everyone sharing everything."
+};
+
+render();
+}
+</script>
+</body>
+</html>
