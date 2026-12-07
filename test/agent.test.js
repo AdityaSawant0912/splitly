@@ -136,7 +136,12 @@ test("API: create, read, 304, patch, 409, 422, summary", async () => {
 
   const stale = await patchSplit(db, id, { ifVersion: 1, ops: [{ op: "reset_shares" }] });
   assert.equal(stale.status, 409);
-  assert.equal(stale.body.error.details.currentVersion, 2);
+  assert.deepEqual(stale.body.error.details, { expectedVersion: 1, currentVersion: 2 });
+  assert.match(stale.body.error.message, /^Version mismatch: expected version 1, current is 2./);
+
+  const ahead = await patchSplit(db, id, { ifVersion: 5, ops: [{ op: "reset_shares" }] });
+  assert.equal(ahead.status, 409);
+  assert.match(ahead.body.error.message, /^Version mismatch: expected version 5, current is 2./);
 
   const bad = await patchSplit(db, id, { ifVersion: 2, ops: [{ op: "reset_shares" }, { op: "rename_member", member: "Zed", name: "Z" }] });
   assert.equal(bad.status, 422);
