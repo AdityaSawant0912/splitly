@@ -9,12 +9,12 @@ A pure, dependency-free module that turns a receipt + share weights into exact p
 ## Inputs
 ```js
 receipt = {
-  people: [{ name, color }],                 // 1..n
+  people: [{ id, name, color }],             // 1..n
   tax: 16.03,                                // receipt tax, dollars
   items: [{ id, name, price, taxable?, deposit?, coupon?, extra? }]
   // extra: true = not on the till receipt (e.g. membership fee)
 }
-weights = { [itemId]: [int 0..9, ...one per person] }
+weights = { [itemId]: { [personId]: int >= 0 } }   // missing = 1 share (changed in PRD 004; was arrays)
 ```
 
 ## Rules

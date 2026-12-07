@@ -1,28 +1,74 @@
-import { itemTotals, defaultWeights, split, summary, money as f } from "./split.js";
-import receipt from "./receipts/costco-1206.js";
+import { itemTotals, itemWeights, split, summary, validate, money as f } from "./split.js";
+import demo from "./receipts/costco-1206.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+// ponytail: not crypto.randomUUID — that's missing on plain-http LAN hosts. Collisions irrelevant at receipt scale.
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+const KEY = "splitly:v1";
 const MAX_SHARES = 9;
-const KEY = "splitly:" + receipt.id;
-const people = receipt.people;
-const n = people.length;
-const T = itemTotals(receipt);
+const PALETTE = ["#e4572e", "#2f6fde", "#1a9a6b", "#c27c00", "#9b4dca", "#d13f7a", "#0f8b8d", "#6b7a1f"];
 
-const validW = (w) => Array.isArray(w) && w.length === n && w.every((x) => Number.isInteger(x) && x >= 0 && x <= MAX_SHARES);
+// ---------- state ----------
+// S = { receipt, w: { itemId: { personId: shares } }, payer: personId, mode: "split" | "edit" }
 
-const fresh = () => ({ w: defaultWeights(receipt), payer: receipt.payer ?? 0 });
+const demoState = () => ({ receipt: structuredClone(demo), w: {}, payer: demo.payer, mode: "split" });
+const blankState = () => {
+  const me = { id: uid(), name: "", color: PALETTE[0] };
+  return {
+    receipt: { id: uid(), title: "", tax: 0, people: [me], items: [blankItem()] },
+    w: {},
+    payer: me.id,
+    mode: "edit",
+  };
+};
+const blankItem = () => ({ id: uid(), name: "", price: NaN, taxable: false, deposit: 0, coupon: 0, extra: false });
+
+// localStorage is untrusted: rebuild everything from checked parts.
+function sanitize(s) {
+  const r = s?.receipt;
+  const str = (x) => typeof x === "string";
+  const num = (x) => (typeof x === "number" ? x : NaN); // JSON turns NaN into null
+  if (!r || !Array.isArray(r.people) || !Array.isArray(r.items)) return null;
+  if (!r.people.every((p) => p && str(p.id) && str(p.name)) || !r.items.every((i) => i && str(i.id) && str(i.name))) return null;
+  const ids = [...r.people, ...r.items].map((x) => x.id);
+  if (new Set(ids).size !== ids.length) return null;
+  const receipt = {
+    id: str(r.id) ? r.id : uid(),
+    title: str(r.title) ? r.title : "",
+    tax: num(r.tax),
+    people: r.people.map((p, k) => ({
+      id: p.id,
+      name: p.name,
+      color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : PALETTE[k % PALETTE.length],
+    })),
+    items: r.items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      price: num(i.price),
+      deposit: num(i.deposit ?? 0),
+      coupon: num(i.coupon ?? 0),
+      taxable: !!i.taxable,
+      extra: !!i.extra,
+    })),
+  };
+  const w = {};
+  for (const [itemId, row] of Object.entries(s.w && typeof s.w === "object" ? s.w : {}))
+    for (const [pid, x] of Object.entries(row && typeof row === "object" ? row : {}))
+      if (Number.isInteger(x) && x >= 0 && x <= MAX_SHARES) (w[itemId] ??= {})[pid] = x;
+  const payer = receipt.people.some((p) => p.id === s.payer) ? s.payer : receipt.people[0]?.id;
+  const mode = s.mode === "edit" || validate(receipt).length ? "edit" : "split";
+  return { receipt, w, payer, mode };
+}
 
 function load() {
-  const S = fresh();
   try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    for (const i of receipt.items) if (validW(s?.w?.[i.id])) S.w[i.id] = s.w[i.id];
-    if (Number.isInteger(s?.payer) && s.payer >= 0 && s.payer < n) S.payer = s.payer;
-  } catch {}
-  return S;
+    return sanitize(JSON.parse(localStorage.getItem(KEY))) ?? demoState();
+  } catch {
+    return demoState();
+  }
 }
 const save = () => {
   try {
@@ -32,28 +78,51 @@ const save = () => {
 
 let S = load();
 const open = new Set(); // items with the Uneven panel open
+const R = () => S.receipt;
+const payerIndex = () => Math.max(0, R().people.findIndex((p) => p.id === S.payer));
 
-function renderStatic() {
-  const onReceipt = T.items.length - T.extras.length;
-  document.title = `${receipt.title} split · Splitly`;
-  $("title").textContent = `${receipt.title} run, split ${n} ways`;
-  $("lede").innerHTML = `Every item starts shared by everyone. Tap names to take people off an item, or use <b>Uneven</b> for things like 2 shares vs 1. Tax and bottle deposits stay with the item they belong to.`;
-  $("rhead").innerHTML = `<span>${onReceipt} receipt items${T.extras.map((e) => " + " + esc(e.name)).join("")}</span><span class="mono">${f(T.grandTotal)}</span>`;
+// ---------- split view ----------
+
+function renderHead() {
+  const r = R();
+  const n = r.people.length;
+  const title = r.title.trim() || "Receipt";
+  document.title = `${title} split · Splitly`;
+  $("title").textContent = S.mode === "edit" ? `${title}: edit receipt` : `${title} run, split ${n} way${n === 1 ? "" : "s"}`;
+  $("lede").innerHTML =
+    S.mode === "edit"
+      ? `Type in the receipt as printed. Mark taxable items, add bottle deposits and coupons to the item they belong to, and add fees that aren't on the receipt (like a membership) as <b>extra</b>.`
+      : `Every item starts shared by everyone. Tap names to take people off an item, or use <b>Uneven</b> for things like 2 shares vs 1. Tax and bottle deposits stay with the item they belong to.`;
+  for (const b of document.querySelectorAll(".mode")) b.setAttribute("aria-pressed", b.dataset.mode === S.mode);
+  $("split-view").hidden = S.mode !== "split";
+  $("edit-view").hidden = S.mode !== "edit";
+}
+
+function footHTML(T) {
   const line = (a, b, cls = "") => `<div${cls ? ` class="${cls}"` : ""}><span>${esc(a)}</span><span>${f(b)}</span></div>`;
-  $("foot").innerHTML =
+  return (
     line("Subtotal", T.subtotal) +
     line("Tax", T.tax) +
     line("Receipt total", T.receiptTotal) +
     T.extras.map((e) => line(e.name, e.total)).join("") +
-    line("Grand total", T.grandTotal, "g");
-  const rate = T.taxBase ? ((T.tax / T.taxBase) * 100).toFixed(2) + "%" : "0%";
-  $("note").textContent = `Tax works out to ${rate} on taxable items, charged on full price before coupons, and stays with each taxable item. Per-person amounts are rounded so they always add up to the exact total. Your choices are saved in this browser only.`;
+    line("Grand total", T.grandTotal, "g")
+  );
 }
 
-function renderItems() {
+function renderReceipt(T) {
+  const onReceipt = T.items.length - T.extras.length;
+  $("rhead").innerHTML = `<span>${onReceipt} receipt item${onReceipt === 1 ? "" : "s"}${T.extras.map((e) => " + " + esc(e.name)).join("")}</span><span class="mono">${f(T.grandTotal)}</span>`;
+  $("foot").innerHTML = footHTML(T);
+  const rate = T.taxBase ? ((T.tax / T.taxBase) * 100).toFixed(2) + "%" : "0%";
+  $("note").textContent = `Tax works out to ${rate} on taxable items, charged on full price before coupons, and stays with each taxable item. Per-person amounts are rounded so they always add up to the exact total. Your receipt and choices are saved in this browser only.`;
+}
+
+function renderItems(T) {
+  const people = R().people;
+  const n = people.length;
   $("items").innerHTML = T.items
     .map((i) => {
-      const w = S.w[i.id];
+      const w = itemWeights(R(), S.w, i.id);
       const total = sum(w);
       const bits = [f(i.price)];
       if (i.coupon) bits.push("−" + f(i.coupon) + " coupon");
@@ -71,13 +140,13 @@ function renderItems() {
   <div class="chips">${people
     .map(
       (p, k) =>
-        `<button class="chip" style="--c:${esc(p.color)}" data-k="${k}" aria-pressed="${w[k] > 0}">${esc(p.name)}${w[k] > 1 ? `<sup>×${w[k]}</sup>` : ""}</button>`,
+        `<button class="chip" style="--c:${p.color}" data-k="${k}" aria-pressed="${w[k] > 0}">${esc(p.name)}${w[k] > 1 ? `<sup>×${w[k]}</sup>` : ""}</button>`,
     )
     .join("")}<button class="tool" data-a="all">All</button><button class="tool" data-a="unev" aria-expanded="${isOpen}">Uneven</button></div>
   <div class="unev"${isOpen ? "" : " hidden"}>${people
     .map(
       (p, k) =>
-        `<div class="st" style="--c:${esc(p.color)}"><span><i></i>${esc(p.name)}</span><div><button data-s="-1" data-k="${k}" aria-label="One less share for ${esc(p.name)}">−</button><b class="mono">${w[k]}</b><button data-s="1" data-k="${k}" aria-label="One more share for ${esc(p.name)}">+</button></div></div>`,
+        `<div class="st" style="--c:${p.color}"><span><i></i>${esc(p.name)}</span><div><button data-s="-1" data-k="${k}" aria-label="One less share for ${esc(p.name)}">−</button><b class="mono">${w[k]}</b><button data-s="1" data-k="${k}" aria-label="One more share for ${esc(p.name)}">+</button></div></div>`,
     )
     .join("")}</div>
 </li>`;
@@ -86,13 +155,15 @@ function renderItems() {
 }
 
 function renderTotals() {
-  const r = split(receipt, S.w);
+  const people = R().people;
+  const T = itemTotals(R());
+  const r = split(R(), S.w);
   const amt = r.cents.map((c) => c / 100);
   const max = Math.max(...amt, 1);
   $("people").innerHTML = people
     .map(
       (p, k) =>
-        `<div class="card" style="--c:${esc(p.color)}"><div class="who"><i></i><span>${esc(p.name)}</span></div><div class="amt mono">${f(amt[k])}</div><div class="n">${r.counts[k]} item${r.counts[k] === 1 ? "" : "s"}</div><div class="bar"><b style="width:${(amt[k] / max) * 100}%"></b></div></div>`,
+        `<div class="card" style="--c:${p.color}"><div class="who"><i></i><span>${esc(p.name)}</span></div><div class="amt mono">${f(amt[k])}</div><div class="n">${r.counts[k]} item${r.counts[k] === 1 ? "" : "s"}</div><div class="bar"><b style="width:${(amt[k] / max) * 100}%"></b></div></div>`,
     )
     .join("");
   const assigned = sum(r.cents) / 100;
@@ -100,12 +171,12 @@ function renderTotals() {
     r.unassigned > 0
       ? `<span class="bad">${f(r.unassigned)} not assigned to anyone</span><span>Assigned: ${f(assigned)} of ${f(T.grandTotal)}</span>`
       : `<span class="ok">Adds up to ${f(assigned)}</span><span>${T.extras.length ? "receipt + extras" : "receipt total"}</span>`;
-  const paid = esc(people[S.payer].name);
+  const pk = payerIndex();
+  const paid = esc(people[pk].name);
   $("owes").innerHTML =
     people
-      .map((p, k) => (k === S.payer || !r.cents[k] ? "" : `<li><span>${esc(p.name)} owes ${paid}</span><span class="mono">${f(amt[k])}</span></li>`))
+      .map((p, k) => (k === pk || !r.cents[k] ? "" : `<li><span>${esc(p.name)} owes ${paid}</span><span class="mono">${f(amt[k])}</span></li>`))
       .join("") || `<li><span>Nobody owes ${paid} anything</span><span></span></li>`;
-  return r;
 }
 
 // innerHTML re-render drops focus; put it back on the same control so keyboard users don't lose their place.
@@ -122,12 +193,15 @@ function clearMsg() {
   $("fallback").hidden = true;
 }
 
-function render() {
+function renderSplit() {
   const key = focusKey(document.activeElement);
+  const T = itemTotals(R());
   clearMsg();
-  renderItems();
+  renderReceipt(T);
+  renderItems(T);
   renderTotals();
-  save();
+  $("payer").innerHTML = R().people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+  $("payer").value = R().people[payerIndex()].id;
   if (key) document.querySelector(key)?.focus();
 }
 
@@ -135,26 +209,25 @@ $("items").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const id = b.closest(".row").dataset.id;
-  const w = S.w[id];
-  const k = +b.dataset.k;
-  if (b.dataset.a === "all") S.w[id] = people.map(() => 1);
+  const pid = R().people[+b.dataset.k]?.id;
+  const cur = itemWeights(R(), S.w, id)[+b.dataset.k];
+  if (b.dataset.a === "all") delete S.w[id]; // missing = everyone, 1 share
   else if (b.dataset.a === "unev") open.has(id) ? open.delete(id) : open.add(id);
-  else if (b.dataset.s) w[k] = Math.max(0, Math.min(MAX_SHARES, w[k] + +b.dataset.s));
-  else if (b.dataset.k) w[k] = w[k] ? 0 : 1;
-  render();
+  else if (b.dataset.s) (S.w[id] ??= {})[pid] = Math.max(0, Math.min(MAX_SHARES, cur + +b.dataset.s));
+  else if (b.dataset.k) (S.w[id] ??= {})[pid] = cur ? 0 : 1;
+  renderSplit();
+  save();
 });
 
-$("payer").innerHTML = people.map((p, k) => `<option value="${k}">${esc(p.name)}</option>`).join("");
-$("payer").value = S.payer;
 $("payer").onchange = (e) => {
-  S.payer = +e.target.value;
+  S.payer = e.target.value;
   clearMsg();
   renderTotals();
   save();
 };
 
 $("copy").onclick = async () => {
-  const text = summary(receipt, S.w, S.payer);
+  const text = summary({ ...R(), title: R().title.trim() || "Receipt" }, S.w, payerIndex());
   try {
     await navigator.clipboard.writeText(text);
     $("msg").textContent = "Copied — paste it in the group chat.";
@@ -167,25 +240,216 @@ $("copy").onclick = async () => {
   }
 };
 
-// Two-tap reset: first tap arms for 3 s, second tap resets.
-let armTimer = 0;
-const disarm = () => {
-  clearTimeout(armTimer);
-  armTimer = 0;
-  $("reset").textContent = "Reset";
-};
-$("reset").onclick = () => {
-  if (!armTimer) {
-    $("reset").textContent = "Tap again to reset";
-    armTimer = setTimeout(disarm, 3000);
-    return;
-  }
-  disarm();
-  S = { ...fresh(), payer: S.payer };
-  open.clear();
-  render();
-  $("msg").textContent = "Back to everyone sharing everything.";
-};
+// Two-tap confirm: first tap arms the button for 3 s, second tap runs the action.
+function twoTap(btn, armedLabel, action) {
+  const label = btn.textContent;
+  let timer = 0;
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = 0;
+    btn.textContent = label;
+  };
+  return () => {
+    if (!timer) {
+      btn.textContent = armedLabel;
+      timer = setTimeout(disarm, 3000);
+      return;
+    }
+    disarm();
+    action();
+  };
+}
 
-renderStatic();
-render();
+$("reset").onclick = twoTap($("reset"), "Tap again to reset", () => {
+  S.w = {};
+  open.clear();
+  renderSplit();
+  save();
+  $("msg").textContent = "Back to everyone sharing everything.";
+});
+
+// ---------- edit view ----------
+
+const numVal = (x) => (Number.isFinite(x) ? x : "");
+
+function field(ref, label, value, attrs = "") {
+  return `<label>${label}<input data-ref="${esc(ref)}" value="${esc(value)}" aria-describedby="e:${esc(ref)}" ${attrs}></label><span class="err" id="e:${esc(ref)}"></span>`;
+}
+const moneyAttrs = `type="number" inputmode="decimal" min="0" step="0.01"`;
+
+function renderEdit() {
+  const r = R();
+  $("r-title").value = r.title;
+  $("r-tax").value = numVal(r.tax);
+  $("e-people").innerHTML = r.people
+    .map(
+      (p, k) => `<li class="prow" style="--c:${p.color}"><i></i><div>${field(`person:${p.id}:name`, `Person ${k + 1}`, p.name, 'autocomplete="off"')}</div>
+  <button class="btn danger" data-act="del-person" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name || `person ${k + 1}`)}"${r.people.length === 1 ? " disabled" : ""}>Remove</button></li>`,
+    )
+    .join("");
+  $("e-items").innerHTML = r.items
+    .map((i, k) => {
+      const ref = (fld) => `item:${i.id}:${fld}`;
+      const chk = (fld, label) =>
+        `<label class="chk"><input type="checkbox" data-ref="${esc(ref(fld))}"${i[fld] ? " checked" : ""}>${label}</label>`;
+      const name = i.name || `item ${k + 1}`;
+      return `<li class="icard">
+  <div class="wide">${field(ref("name"), `Item ${k + 1}`, i.name, 'autocomplete="off"')}</div>
+  <div>${field(ref("price"), "Price ($)", numVal(i.price), moneyAttrs)}</div>
+  <div>${field(ref("deposit"), "Deposit ($)", numVal(i.deposit) || "", moneyAttrs)}</div>
+  <div>${field(ref("coupon"), "Coupon ($)", numVal(i.coupon) || "", moneyAttrs)}</div>
+  ${chk("taxable", "Taxable")}${chk("extra", "Extra (not on receipt)")}
+  <div class="acts"><button class="btn" data-act="dup-item" data-id="${esc(i.id)}" aria-label="Duplicate ${esc(name)}">Duplicate</button><button class="btn danger" data-act="del-item" data-id="${esc(i.id)}" aria-label="Remove ${esc(name)}">Remove</button></div>
+</li>`;
+    })
+    .join("");
+  refreshEdit();
+}
+
+// Cheap refresh while typing: errors and totals only, so inputs keep focus and caret.
+function refreshEdit() {
+  const errors = validate(R());
+  for (const el of document.querySelectorAll("#edit-view [data-ref]")) el.removeAttribute("aria-invalid");
+  for (const el of document.querySelectorAll("#edit-view .err")) el.textContent = "";
+  const general = [];
+  for (const e of errors) {
+    const input = [...document.querySelectorAll("#edit-view [data-ref]")].find((el) => el.dataset.ref === e.ref);
+    const msg = $("e:" + e.ref);
+    if (input && msg) {
+      input.setAttribute("aria-invalid", "true");
+      msg.textContent = e.msg;
+    } else general.push(e.msg);
+  }
+  $("e-errors").textContent = general.join(" · ");
+  if (errors.length) {
+    $("e-totals").innerHTML = `<div><span>Fix ${errors.length} problem${errors.length === 1 ? "" : "s"} to see totals</span><span></span></div>`;
+  } else {
+    const T = itemTotals(R());
+    const rate = T.taxBase ? ` (${((T.tax / T.taxBase) * 100).toFixed(2)}% of ${f(T.taxBase)} taxable)` : "";
+    $("e-totals").innerHTML = footHTML(T) + `<div><span>Tax rate${esc(rate) || ": no tax"}</span><span></span></div>`;
+  }
+  return errors;
+}
+
+function parse(el, ref) {
+  if (el.type === "checkbox") return el.checked;
+  if (el.type !== "number") return el.value;
+  if (el.value === "") return ref.endsWith(":deposit") || ref.endsWith(":coupon") ? 0 : NaN;
+  return el.valueAsNumber; // NaN when the browser can't parse it
+}
+
+$("edit-view").addEventListener("input", (e) => {
+  const el = e.target;
+  const ref = el.dataset.ref;
+  if (!ref) return;
+  const [kind, id, fld] = ref.split(":");
+  const v = parse(el, ref);
+  if (kind === "title" || kind === "tax") R()[kind] = v;
+  else if (kind === "person") R().people.find((p) => p.id === id)[fld] = v;
+  else if (kind === "item") R().items.find((i) => i.id === id)[fld] = v;
+  refreshEdit();
+  save();
+});
+
+const focusRef = (ref) => [...document.querySelectorAll("#edit-view [data-ref]")].find((el) => el.dataset.ref === ref)?.focus();
+
+$("edit-view").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const r = R();
+  const id = b.dataset.id;
+  switch (b.dataset.act) {
+    case "add-person": {
+      const used = new Set(r.people.map((p) => p.color));
+      const color = PALETTE.find((c) => !used.has(c)) ?? PALETTE[r.people.length % PALETTE.length];
+      const p = { id: uid(), name: "", color };
+      r.people.push(p);
+      renderEdit();
+      focusRef(`person:${p.id}:name`);
+      break;
+    }
+    case "del-person":
+      r.people = r.people.filter((p) => p.id !== id);
+      for (const row of Object.values(S.w)) delete row[id];
+      if (S.payer === id) S.payer = r.people[0]?.id;
+      renderEdit();
+      document.querySelector('[data-act="add-person"]').focus();
+      break;
+    case "add-item": {
+      const i = blankItem();
+      r.items.push(i);
+      renderEdit();
+      focusRef(`item:${i.id}:name`);
+      break;
+    }
+    case "dup-item": {
+      const at = r.items.findIndex((i) => i.id === id);
+      const copy = { ...r.items[at], id: uid() };
+      r.items.splice(at + 1, 0, copy);
+      if (S.w[id]) S.w[copy.id] = { ...S.w[id] };
+      renderEdit();
+      focusRef(`item:${copy.id}:name`);
+      break;
+    }
+    case "del-item":
+      r.items = r.items.filter((i) => i.id !== id);
+      delete S.w[id];
+      open.delete(id);
+      renderEdit();
+      document.querySelector('[data-act="add-item"]').focus();
+      break;
+    default:
+      return; // "new" and "demo" replace the receipt: two-tap handlers below
+  }
+  save();
+});
+
+function replaceReceipt(act, armedLabel, next) {
+  const btn = document.querySelector(`[data-act="${act}"]`);
+  btn.addEventListener(
+    "click",
+    twoTap(btn, armedLabel, () => {
+      S = next();
+      open.clear();
+      renderAll();
+      save();
+    }),
+  );
+}
+replaceReceipt("new", "Tap again to clear everything", () => {
+  setTimeout(() => focusRef(`person:${S.receipt.people[0].id}:name`));
+  return blankState();
+});
+replaceReceipt("demo", "Tap again to replace your receipt", () => ({ ...demoState(), mode: "edit" }));
+
+// ---------- mode switch ----------
+
+function setMode(mode) {
+  if (mode === "split") {
+    const errors = refreshEdit();
+    if (errors.length) {
+      S.mode = "edit";
+      renderAll();
+      $("e-errors").textContent = `Fix ${errors.length} problem${errors.length === 1 ? "" : "s"} before splitting. ` + $("e-errors").textContent;
+      const first = document.querySelector('#edit-view [aria-invalid="true"]');
+      (first ?? $("e-errors")).focus?.();
+      return;
+    }
+  }
+  S.mode = mode;
+  renderAll();
+  save();
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]");
+  if (b) setMode(b.dataset.mode);
+});
+
+function renderAll() {
+  renderHead();
+  if (S.mode === "edit") renderEdit();
+  else renderSplit();
+}
+
+renderAll();

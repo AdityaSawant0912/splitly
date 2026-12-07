@@ -29,8 +29,13 @@ export function itemTotals(receipt) {
   return { items, taxBase: r2(taxBase), subtotal, tax, receiptTotal, extras, grandTotal };
 }
 
+// weights = { [itemId]: { [personId]: shares } }. A missing entry means 1 share, so
+// people added later join every item, and keys for removed people/items are ignored.
 export const defaultWeights = (receipt) =>
-  Object.fromEntries(receipt.items.map((i) => [i.id, receipt.people.map(() => 1)]));
+  Object.fromEntries(receipt.items.map((i) => [i.id, Object.fromEntries(receipt.people.map((p) => [p.id, 1]))]));
+
+// Shares per person (by index) for one item.
+export const itemWeights = (receipt, weights, itemId) => receipt.people.map((p) => weights[itemId]?.[p.id] ?? 1);
 
 export function split(receipt, weights) {
   const n = receipt.people.length;
@@ -40,9 +45,8 @@ export function split(receipt, weights) {
   let unassigned = 0;
 
   for (const item of itemTotals(receipt).items) {
-    const w = weights[item.id] ?? Array(n).fill(1); // missing = everyone shares
-    if (w.length !== n || !w.every((x) => Number.isInteger(x) && x >= 0))
-      throw new Error(`Bad weights for item ${item.id}`);
+    const w = itemWeights(receipt, weights, item.id);
+    if (!w.every((x) => Number.isInteger(x) && x >= 0)) throw new Error(`Bad weights for item ${item.id}`);
     const total = sum(w);
     if (!total) {
       unassigned += item.total;
@@ -94,4 +98,26 @@ export function summary(receipt, weights, payer) {
     if (k !== payer && r.cents[k]) lines.push(`${name} → ${paid}: ${money(r.cents[k] / 100)}`);
   });
   return lines.join("\n");
+}
+
+// Field-level problems with a hand-entered receipt. [] = OK to split.
+// ref: "title" | "tax" | "people" | "items" | "person:<id>:name" | "item:<id>:<field>"
+export function validate(receipt) {
+  const errors = [];
+  const bad = (ref, msg) => errors.push({ ref, msg });
+  const money = (x) => typeof x === "number" && Number.isFinite(x) && x >= 0;
+  if (!receipt.people.length) bad("people", "Add at least one person");
+  if (!receipt.items.length) bad("items", "Add at least one item");
+  for (const p of receipt.people) if (!p.name?.trim()) bad(`person:${p.id}:name`, "Name needed");
+  for (const i of receipt.items) {
+    const ref = (f) => `item:${i.id}:${f}`;
+    if (!i.name?.trim()) bad(ref("name"), "Name needed");
+    if (!money(i.price)) bad(ref("price"), "Price must be 0 or more");
+    if (i.deposit != null && !money(i.deposit)) bad(ref("deposit"), "Deposit must be 0 or more");
+    if (i.coupon != null && !money(i.coupon)) bad(ref("coupon"), "Coupon must be 0 or more");
+    else if (money(i.price) && i.coupon > i.price) bad(ref("coupon"), "Coupon can't be more than the price");
+  }
+  if (!money(receipt.tax)) bad("tax", "Tax must be 0 or more");
+  else if (receipt.tax > 0 && !receipt.items.some((i) => i.taxable && !i.extra)) bad("tax", "Tax needs at least one taxable item");
+  return errors;
 }

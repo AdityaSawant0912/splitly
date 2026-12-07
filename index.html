@@ -74,12 +74,41 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
 .foot div{display:flex;justify-content:space-between;gap:12px}
 .foot .g{color:var(--ink);font-weight:600;font-size:16px;border-top:1px dashed var(--line);padding-top:6px;margin-top:4px}
 .note{font-size:13px;color:var(--mute);margin-top:14px}
+
+.modes{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:var(--paper);border:1px solid var(--line);margin:0 0 20px}
+.mode{min-height:40px;padding:0 16px;border:0;border-radius:9px;background:none;cursor:pointer;font-weight:600;color:var(--mute)}
+.mode[aria-pressed=true]{background:var(--edge);color:#fff}
+.edit h2{font-size:17px;margin:26px 0 10px}
+.edit h2:first-child{margin-top:0}
+.edit ul{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
+.edit label{display:grid;gap:3px;font-size:13px;font-weight:600;color:var(--mute)}
+.edit input:not([type=checkbox]){min-height:44px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--paper);font-size:16px}
+.edit input[aria-invalid=true]{border-color:var(--warn);border-width:2px}
+.edit .chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--ink);font-weight:500}
+.edit .chk input{width:20px;height:20px;accent-color:var(--edge)}
+.err{color:var(--warn);font-size:13px;font-weight:600;min-height:0}
+.err:empty{display:none}
+.prow{display:grid;grid-template-columns:14px 1fr auto;gap:10px;align-items:center}
+.prow i{width:14px;height:14px;border-radius:50%;background:var(--c)}
+.icard{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+.icard .wide{grid-column:1/-1}
+.icard .acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.edit .foot{background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.errors{color:var(--warn);font-weight:600;font-size:14px;margin:10px 0}
+.errors:empty{display:none}
+.danger{color:var(--warn)}
 </style>
 </head>
 <body>
 <main class="wrap">
   <h1 id="title"></h1>
   <p class="lede" id="lede"></p>
+  <nav class="modes" aria-label="View">
+    <button class="mode" data-mode="split" aria-pressed="true">Split</button>
+    <button class="mode" data-mode="edit" aria-pressed="false">Edit receipt</button>
+  </nav>
+
+  <div id="split-view">
   <div class="people" id="people"></div>
   <div class="check" id="check"></div>
 
@@ -99,6 +128,27 @@ textarea{width:100%;min-height:160px;margin-top:8px;font:13px/1.45 "DM Mono",mon
     <div class="foot mono" id="foot"></div>
   </section>
   <p class="note" id="note"></p>
+  </div>
+
+  <section class="edit" id="edit-view" hidden aria-label="Edit receipt">
+    <label>Shop<input id="r-title" data-ref="title" autocomplete="off"></label>
+    <h2>People</h2>
+    <ul id="e-people"></ul>
+    <button class="btn" data-act="add-person">Add person</button>
+    <h2>Items</h2>
+    <ul id="e-items"></ul>
+    <button class="btn" data-act="add-item">Add item</button>
+    <h2>Tax and totals</h2>
+    <label>Tax on the receipt ($)<input id="r-tax" data-ref="tax" type="number" inputmode="decimal" min="0" step="0.01" aria-describedby="e:tax"></label>
+    <span class="err" id="e:tax"></span>
+    <div class="foot mono" id="e-totals" style="margin-top:12px"></div>
+    <p class="errors" id="e-errors" role="status"></p>
+    <div class="btns">
+      <button class="btn pri" data-mode="split">Done — split it</button>
+      <button class="btn" data-act="demo">Load demo receipt</button>
+      <button class="btn danger" data-act="new">Start new receipt</button>
+    </div>
+  </section>
 </main>
 <script type="module" src="src/app.js"></script>
 </body>

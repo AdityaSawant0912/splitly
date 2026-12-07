@@ -13,4 +13,4 @@ Split a shared shopping receipt between housemates, exact to the cent.
 | [001 Split engine](docs/prds/001-split-engine/status.md) | Done |
 | [002 Split UI](docs/prds/002-split-ui/status.md) | Done |
 | [003 Settle up & share](docs/prds/003-settle-up/status.md) | Done |
-| [004 Receipt input](docs/prds/004-receipt-input/status.md) | Not started |
+| [004 Receipt input](docs/prds/004-receipt-input/status.md) | Done |

@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { itemTotals, defaultWeights, split, money, summary } from "../src/split.js";
+import { itemTotals, defaultWeights, split, money, summary, validate } from "../src/split.js";
 import costco from "../src/receipts/costco-1206.js";
 
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+// shares by person index -> { personId: shares }
+const P = (arr) => Object.fromEntries(costco.people.map((p, k) => [p.id, arr[k]]));
 
 test("reference receipt totals", () => {
   const t = itemTotals(costco);
@@ -31,7 +33,7 @@ test("default weights split exactly five ways", () => {
 
 test("removing a person splits the item among the rest", () => {
   const w = defaultWeights(costco);
-  w.mem = [0, 1, 1, 1, 1];
+  w.mem = P([0, 1, 1, 1, 1]);
   const r = split(costco, w);
   assert.equal(sum(r.cents), 38935);
   assert.equal(r.counts[0], 17);
@@ -42,8 +44,8 @@ test("removing a person splits the item among the rest", () => {
 
 test("uneven and solo labels", () => {
   const w = defaultWeights(costco);
-  w.tira = [2, 1, 0, 0, 0];
-  w.pine = [0, 0, 3, 0, 0];
+  w.tira = P([2, 1, 0, 0, 0]);
+  w.pine = P([0, 0, 3, 0, 0]);
   const r = split(costco, w);
   assert.ok(r.labels[0].includes("Tiramisu (2/3)"));
   assert.ok(r.labels[1].includes("Tiramisu (1/3)"));
@@ -53,7 +55,7 @@ test("uneven and solo labels", () => {
 
 test("nobody on an item makes it unassigned", () => {
   const w = defaultWeights(costco);
-  w.mem = [0, 0, 0, 0, 0];
+  w.mem = P([0, 0, 0, 0, 0]);
   const r = split(costco, w);
   assert.equal(r.unassigned, 71);
   assert.equal(sum(r.cents), 38935 - 7100);
@@ -63,7 +65,7 @@ test("cents always add up exactly (random weights)", () => {
   let seed = 42;
   const rand = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let run = 0; run < 500; run++) {
-    const w = Object.fromEntries(costco.items.map((i) => [i.id, costco.people.map(() => Math.floor(rand() * 4))]));
+    const w = Object.fromEntries(costco.items.map((i) => [i.id, P(costco.people.map(() => Math.floor(rand() * 4)))]));
     const r = split(costco, w);
     assert.equal(sum(r.cents), Math.round((389.35 - r.unassigned) * 100), `run ${run}`);
     r.cents.forEach((c) => assert.ok(c >= 0));
@@ -75,8 +77,8 @@ test("missing weights default to everyone", () => {
 });
 
 test("bad input throws", () => {
-  assert.throws(() => split(costco, { nv: [1, 1] }), /Bad weights/);
-  assert.throws(() => split(costco, { nv: [1, 1, 1, 1, -1] }), /Bad weights/);
+  assert.throws(() => split(costco, { nv: { chirag: 1.5 } }), /Bad weights/);
+  assert.throws(() => split(costco, { nv: { arya: -1 } }), /Bad weights/);
   assert.throws(() => itemTotals({ people: [], tax: 1, items: [{ id: "a", name: "A", price: 1 }] }), /no taxable/);
 });
 
@@ -119,10 +121,53 @@ test("summary rejects bad payer", () => {
 });
 
 test("summary shows unassigned and nobody-owes", () => {
-  const w = Object.fromEntries(costco.items.map((i) => [i.id, [0, 1, 0, 0, 0]]));
-  w.pine = [0, 0, 0, 0, 0];
+  const w = Object.fromEntries(costco.items.map((i) => [i.id, P([0, 1, 0, 0, 0])]));
+  w.pine = P([0, 0, 0, 0, 0]);
   const t = summary(costco, w, 1).split("\n");
   assert.ok(t.includes("Unassigned: $2.99"));
   assert.ok(t.includes("Chirag: $0.00"));
   assert.equal(t.at(-1), "Nobody owes Aditya anything");
+});
+
+test("weights by person id: new people join, removed people are ignored", () => {
+  const w = defaultWeights(costco);
+  w.mem = P([0, 1, 1, 1, 1]);
+  w.mem.ghost = 5; // person no longer on the receipt
+  const withNew = { ...costco, people: [...costco.people, { id: "sam", name: "Sam", color: "#000" }] };
+  const r = split(withNew, w);
+  assert.equal(r.cents.length, 6);
+  assert.equal(r.counts[5], 18); // Sam defaults to 1 share of everything
+  assert.equal(sum(r.cents), 38935);
+  const without = { ...costco, people: costco.people.slice(1) }; // Chirag removed
+  assert.equal(sum(split(without, w).cents), 38935);
+});
+
+test("hand re-entry with fresh ids reproduces the reference split", () => {
+  const ids = new Map();
+  const id = (x) => ids.get(x) ?? ids.set(x, Math.random().toString(36).slice(2)).get(x);
+  const typed = {
+    title: "Costco", tax: 16.03,
+    people: costco.people.map((p) => ({ ...p, id: id(p.id) })),
+    items: costco.items.map((i) => ({ deposit: 0, coupon: 0, taxable: false, extra: false, ...i, id: id(i.id) })),
+  };
+  assert.deepEqual(validate(typed), []);
+  assert.equal(itemTotals(typed).grandTotal, 389.35);
+  assert.deepEqual(split(typed, {}).cents, split(costco, {}).cents);
+});
+
+test("validate flags bad fields", () => {
+  const refs = (r) => validate(r).map((e) => e.ref);
+  assert.deepEqual(validate(costco), []);
+  assert.deepEqual(refs({ title: "", tax: 0, people: [], items: [] }), ["people", "items"]);
+  const r = {
+    tax: 1,
+    people: [{ id: "a", name: " " }],
+    items: [
+      { id: "x", name: "", price: NaN },
+      { id: "y", name: "Y", price: 2, coupon: 3 },
+      { id: "z", name: "Z", price: 1, deposit: -1, taxable: true, extra: true },
+    ],
+  };
+  assert.deepEqual(refs(r), ["person:a:name", "item:x:name", "item:x:price", "item:y:coupon", "item:z:deposit", "tax"]);
+  assert.deepEqual(refs({ ...r, tax: null }).at(-1), "tax");
 });
