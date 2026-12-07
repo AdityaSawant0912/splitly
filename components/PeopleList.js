@@ -116,3 +116,31 @@ export default function PeopleList({ members, computed, paidBy, format }) {
     </LayoutGroup>
   );
 }
+
+// Phones: the same totals as one sideways-scrolling row, stuck under the header.
+export function TotalsStrip({ members, computed, format }) {
+  const reduce = useReducedMotion();
+  const owed = Object.fromEntries(members.map((m, k) => [m.id, computed.members[k].owedCents]));
+  const items = Object.fromEntries(members.map((m, k) => [m.id, computed.members[k].itemCount]));
+  const { order, deltas } = usePeopleOrder(members, owed, items);
+  const byId = Object.fromEntries(members.map((m) => [m.id, m]));
+  return (
+    <LayoutGroup>
+      <ul className="strip" aria-label="Totals">
+        {order.map((id) => (
+          <motion.li
+            key={id}
+            layout={!reduce}
+            transition={{ type: "spring", stiffness: 500, damping: 40 }}
+            className={`${items[id] ? "" : "idle"}${deltas[id] ? " changed" : ""}`}
+            style={{ "--c": byId[id].color }}
+          >
+            <i />
+            <span className="nm">{byId[id].name}</span>
+            <AnimatedAmount cents={owed[id]} format={format} />
+          </motion.li>
+        ))}
+      </ul>
+    </LayoutGroup>
+  );
+}

@@ -1,0 +1,41 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sortPeople } from "../lib/people.js";
+import { getItemLabels, getInitials } from "../lib/labels.js";
+
+test("getItemLabels: unique names unchanged, duplicates numbered in receipt order", () => {
+  const items = [
+    { id: "a", name: "Milk" },
+    { id: "b", name: "Ginger" },
+    { id: "c", name: "Eggs" },
+    { id: "d", name: "Ginger" },
+    { id: "e", name: "Ginger" },
+  ];
+  assert.deepEqual(getItemLabels(items), { a: "Milk", b: "Ginger (1 of 3)", c: "Eggs", d: "Ginger (2 of 3)", e: "Ginger (3 of 3)" });
+  assert.deepEqual(getItemLabels(items.slice(0, 4)).d, "Ginger (2 of 2)");
+});
+
+test("getInitials: one letter unless first letters collide", () => {
+  const m = (id, name) => ({ id, name });
+  assert.deepEqual(getInitials([m("1", "Aditya"), m("2", "Chinmay"), m("3", "Chirag"), m("4", "arya")]), { 1: "Ad", 2: "Cn", 3: "Cr", 4: "Ar" });
+  assert.deepEqual(getInitials([m("1", "Sam"), m("2", "Sam")]), { 1: "S1", 2: "S2" });
+  assert.deepEqual(getInitials([m("1", "Mayuresh")]), { 1: "M" });
+});
+
+const members = ["a", "b", "c", "d"].map((id) => ({ id }));
+
+test("sortPeople: by amount, ties keep previous order, people with no items last in member order", () => {
+  const owed = { a: 100, b: 300, c: 0, d: 100 };
+  const items = { a: 2, b: 3, c: 0, d: 1 };
+  assert.deepEqual(sortPeople([], members, owed, items), ["b", "a", "d", "c"]);
+  assert.deepEqual(sortPeople(["d", "b", "a", "c"], members, owed, items), ["b", "d", "a", "c"]);
+  assert.deepEqual(sortPeople(["b", "a"], members, { a: 0, b: 0, c: 0, d: 0 }, {}), ["a", "b", "c", "d"]);
+});
+
+test("groupHistory: same source within 60 s groups; newest first", async () => {
+  const { groupHistory } = await import("../lib/history.js");
+  const e = (v, s, via = "web") => ({ version: v, via, at: new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString(), changes: [] });
+  const g = groupHistory([e(1, 0, "mcp"), e(2, 10), e(3, 50), e(4, 105), e(5, 106, "api"), e(6, 300)]);
+  assert.deepEqual(g.map((x) => x.map((y) => y.version)), [[6], [5], [4, 3, 2], [1]]);
+  assert.deepEqual(groupHistory([]), []);
+});

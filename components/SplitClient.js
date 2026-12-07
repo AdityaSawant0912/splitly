@@ -10,7 +10,10 @@ import { summaryText } from "@/lib/summary";
 import { appendHistory, describeChanges, historyEntry } from "@/lib/history";
 import { remember } from "@/lib/recent";
 import useTwoTap from "./useTwoTap";
-import PeopleList from "./PeopleList";
+import PeopleList, { TotalsStrip } from "./PeopleList";
+import ItemRow from "./ItemRow";
+import Timeline, { When } from "./Timeline";
+import { dupTags, getInitials } from "@/lib/labels";
 
 const BATCH_MS = 300;
 const POLL_MS = 4000;
@@ -42,6 +45,26 @@ export default function SplitClient({ initial }) {
   const [fallback, setFallback] = useState(null);
   const fallbackRef = useRef(null);
   useEffect(() => fallbackRef.current?.select(), [fallback]);
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [assignId, setAssignId] = useState(null);
+  const [notes, setNotes] = useState({}); // itemId → "Chinmay added", briefly, in quick assign
+  const [sheet, setSheet] = useState(false); // phones: the settle-up sheet
+  const closeRef = useRef(null);
+  const sheetBtnRef = useRef(null);
+  const sheetWasOpen = useRef(false);
+  useEffect(() => {
+    if (sheet) closeRef.current?.focus();
+    else if (sheetWasOpen.current) sheetBtnRef.current?.focus();
+    sheetWasOpen.current = sheet;
+  }, [sheet]);
+  // Escape leaves quick assign.
+  useEffect(() => {
+    if (!assignId) return;
+    const onKey = (e) => e.key === "Escape" && setAssignId(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [assignId]);
 
   const api = (path = "", init) => fetch(`/api/splits/${id}${path}`, { cache: "no-store", ...init });
 
@@ -159,6 +182,22 @@ export default function SplitClient({ initial }) {
   const fees = S.items.filter((i) => i.kind === "fee");
   const onReceipt = S.items.length - fees.length;
   const row = Object.fromEntries(C.items.map((r) => [r.id, r]));
+  const initials = getInitials(members);
+  const tags = dupTags(S.items);
+  const assignee = members.find((m) => m.id === assignId);
+
+  // Filters count people on an item; they never change totals.
+  const people = (i) => members.filter((m) => (i.shares[m.id] ?? 0) > 0).length;
+  const FILTERS = [
+    ["all", "All", () => true],
+    ["shared", "Shared", (i) => people(i) > 1],
+    ["one", "One person", (i) => people(i) === 1],
+    ["none", "Unassigned", (i) => people(i) === 0],
+  ];
+  const q = query.trim().toLowerCase();
+  const matches = (i) => !q || i.name.toLowerCase().includes(q) || i.rawName?.toLowerCase().includes(q);
+  const test = FILTERS.find(([k]) => k === filter)[2];
+  const shown = S.items.filter((i) => test(i) && matches(i));
 
   async function copyText(text, okMsg) {
     try {
@@ -177,300 +216,325 @@ export default function SplitClient({ initial }) {
     setMsg("Back to everyone sharing everything.");
   });
 
+  function pickAssignee(m) {
+    setAssignId((cur) => (cur === m.id ? null : m.id));
+  }
+  // Quick assign from a name: same op as the person's circle. On phones the row says what happened.
+  function sendFromName(op) {
+    send(op);
+    const who = assignee.name;
+    const what = op.add ? `${who} added` : `${who} removed`;
+    const itemId = op.items.ids[0];
+    setNotes((o) => ({ ...o, [itemId]: what }));
+    setTimeout(() => setNotes((o) => (o[itemId] === what ? (({ [itemId]: _, ...rest }) => rest)(o) : o)), 1500);
+  }
+
+  const mismatch = <MismatchCard warns={warns} receipt={S.receipt} payer={payer} format={f} send={send} />;
+
   return (
     <div id="split-view">
       <h1 className="stitle">{S.title}</h1>
-      <p className="lede">
-        {[S.store, S.date, `${onReceipt} item${onReceipt === 1 ? "" : "s"}`, `${n} people`].filter(Boolean).join(" · ")}
-      </p>
+      <p className="lede">{[S.store, S.date, `${onReceipt} item${onReceipt === 1 ? "" : "s"}`, `${n} people`].filter(Boolean).join(" · ")}</p>
+      <TotalsStrip members={members} computed={C} format={f} />
       <div className="split-cols">
-      <aside className="split-side" aria-label="Totals">
-      <PeopleList members={members} computed={C} paidBy={S.paidBy} format={f} />
-      <div className="check" id="check">
-        {C.unassignedCents > 0 ? (
-          <>
-            <span className="bad">{f(C.unassignedCents)} not assigned to anyone</span>
-            <span>
-              Assigned: {f(assigned)} of {f(C.grandTotalCents)}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="ok">Adds up to {f(assigned)}</span>
-            <span>{fees.length ? "receipt + fees" : "receipt total"}</span>
-          </>
-        )}
-      </div>
-
-      <section className="settle" aria-label="Settle up">
-        <div className="hd">
-          <h2>Settle up</h2>
-          <div>
-            <label htmlFor="payer">Paid by</label>{" "}
-            <select id="payer" value={payer?.id ?? ""} onChange={(e) => send({ op: "set_meta", paidBy: e.target.value })}>
-              {!payer && <option value="">Choose…</option>}
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <ul className="owes" id="owes">
-          {!payer ? (
-            <li>
-              <span>Choose who paid to see who owes whom</span>
-              <span />
-            </li>
-          ) : C.settleUp.length ? (
-            C.settleUp.map((s) => (
-              <li key={s.from}>
+        {sheet && <div className="sheet-bg" onClick={() => setSheet(false)} />}
+        <aside
+          className={`split-side${sheet ? " open" : ""}`}
+          aria-label="Totals and settle up"
+          {...(sheet && { role: "dialog", "aria-modal": true })}
+          onKeyDown={(e) => e.key === "Escape" && setSheet(false)}
+        >
+          <button className="tool sheet-close" ref={closeRef} onClick={() => setSheet(false)}>
+            Close
+          </button>
+          <PeopleList members={members} computed={C} paidBy={S.paidBy} format={f} />
+          <div className="check" id="check">
+            {C.unassignedCents > 0 ? (
+              <>
+                <span className="bad">{f(C.unassignedCents)} not assigned to anyone</span>
                 <span>
-                  {members.find((m) => m.id === s.from).name} → {payer.name}
+                  Assigned: {f(assigned)} of {f(C.grandTotalCents)}
                 </span>
-                <span className="mono">{f(s.cents)}</span>
-              </li>
-            ))
-          ) : (
-            <li>
-              <span>Nobody owes {payer.name} anything</span>
-              <span />
-            </li>
-          )}
-        </ul>
-        <div className="actions">
-          <button className="btn pri wide" id="copy" onClick={() => copyText(summaryText(S, C), "Copied — paste it in the group chat.")}>
-            Copy summary
-          </button>
-          <button className="btn" id="copylink" onClick={() => copyText(window.location.href.split("#")[0], "Link copied — anyone with it can see and edit this split.")}>
-            Copy link
-          </button>
-          <button
-            className="btn"
-            id="finish"
-            onClick={() => {
-              send({ op: "mark_finished" });
-              setMsg("Marked finished. Later changes still save, and the timeline shows them.");
-            }}
-          >
-            Mark finished
-          </button>
-          {/* ponytail: native <details> as the menu; it holds one rarely used, destructive action */}
-          <details className="more">
-            <summary className="btn" aria-label="More actions">⋯</summary>
-            <button
-              className="btn"
-              id="reset"
-              onClick={(e) => {
-                if (resetArmed) e.currentTarget.closest("details").open = false;
-                onReset();
-              }}
-            >
-              {resetArmed ? "Tap again to reset" : "Reset all shares"}
-            </button>
-          </details>
-        </div>
-        <div className="msg" id="msg" role="status">
-          {msg}
-        </div>
-        <div className="sync" id="sync" role="status">
-          {status}
-        </div>
-        {S.finishedAt && (
-          <div className="finished" id="finished">
-            Finished <When at={S.finishedAt} />. Changes after that are flagged in the timeline below.
+              </>
+            ) : (
+              <>
+                <span className="ok">Adds up to {f(assigned)}</span>
+                <span>{fees.length ? "receipt + fees" : "receipt total"}</span>
+              </>
+            )}
           </div>
-        )}
-        {initial.demo && <div className="link">Example: changes stay in this tab.</div>}
-        {fallback != null && <textarea id="fallback" readOnly aria-label="Copy this text" value={fallback} ref={fallbackRef} />}
-      </section>
-      </aside>
 
-      <div className="split-main">
-      {warns.length > 0 && (
-        <div className="banner" id="banner" role="alert">
-          {warns.map((w) => (
-            <p key={w.code}>{w.message}</p>
-          ))}
-        </div>
-      )}
-
-      <section className="receipt" aria-labelledby="rhead">
-        <h2 id="rhead">
-          <span>
-            {onReceipt} receipt item{onReceipt === 1 ? "" : "s"}
-            {fees.map((e) => " + " + e.name).join("")}
-          </span>
-          <span className="mono">{f(C.grandTotalCents)}</span>
-        </h2>
-        <ul className="items" id="items">
-          {S.items.map((i) => {
-            const w = members.map((m) => i.shares[m.id] ?? 0);
-            const total = sum(w);
-            const r = row[i.id];
-            const bits = [f(i.priceCents)];
-            if (i.discountCents) bits.push("−" + f(i.discountCents) + " coupon");
-            if (i.depositCents) bits.push("+" + f(i.depositCents) + " deposit");
-            if (r.taxCents) bits.push("+" + f(r.taxCents) + " tax");
-            const each = !total
-              ? "Nobody assigned"
-              : w.some((x) => x > 1)
-                ? "Uneven split"
-                : f(Math.round(r.totalCents / total)) + " each · " + (total === n ? `all ${n}` : `${total} ${total === 1 ? "person" : "people"}`);
-            const isOpen = open.has(i.id);
-            const toggleOpen = () =>
-              setOpen((o) => {
-                const next = new Set(o);
-                next.has(i.id) ? next.delete(i.id) : next.add(i.id);
-                return next;
-              });
-            const setWeight = (k, v) => {
-              const shares = Object.fromEntries(members.map((m, j) => [m.id, j === k ? Math.max(0, Math.min(99, v)) : w[j]]));
-              send({ op: "set_shares", items: { ids: [i.id] }, shares });
-            };
-            return (
-              <li className={`row${total ? "" : " none"}${flash.has(i.id) ? " flash" : ""}`} data-id={i.id} key={i.id}>
-                <div className="top">
-                  <span className="nm">{i.name}</span>
-                  <span className="tot mono">{f(r.totalCents)}</span>
-                </div>
-                <div className="sub">
-                  <span className="mono">{bits.join(" ")}</span>
-                  <span className="each">{each}</span>
-                </div>
-                <div className="chips">
-                  {members.map((m, k) => (
-                    <button
-                      className="chip"
-                      style={{ "--c": m.color }}
-                      data-k={k}
-                      aria-pressed={w[k] > 0}
-                      key={m.id}
-                      onClick={() => send({ op: "set_members", items: { ids: [i.id] }, [w[k] ? "remove" : "add"]: [m.id] })}
-                    >
+          <section className="settle" aria-labelledby="settle-h">
+            <div className="hd">
+              <h2 id="settle-h">Settle up</h2>
+              <div>
+                <label htmlFor="payer">Paid by</label>{" "}
+                <select id="payer" value={payer?.id ?? ""} onChange={(e) => send({ op: "set_meta", paidBy: e.target.value })}>
+                  {!payer && <option value="">Choose…</option>}
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
                       {m.name}
-                      {w[k] > 1 && <sup>×{w[k]}</sup>}
-                    </button>
+                    </option>
                   ))}
-                  <button className="tool" data-a="all" onClick={() => send({ op: "share_all", items: { ids: [i.id] } })}>
-                    All
-                  </button>
-                  <button className="tool" data-a="unev" aria-expanded={isOpen} onClick={toggleOpen}>
-                    Uneven
-                  </button>
-                </div>
-                <div className="unev" hidden={!isOpen}>
-                  {members.map((m, k) => (
-                    <div className="st" style={{ "--c": m.color }} key={m.id}>
-                      <span>
-                        <i />
-                        {m.name}
-                      </span>
-                      <div>
-                        <button aria-label={`One less share for ${m.name}`} onClick={() => setWeight(k, w[k] - 1)}>
-                          −
-                        </button>
-                        <b className="mono">{w[k]}</b>
-                        <button aria-label={`One more share for ${m.name}`} onClick={() => setWeight(k, w[k] + 1)}>
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="foot mono" id="foot">
-          <div>
-            <span>Subtotal</span>
-            <span>{f(C.subtotalCents)}</span>
-          </div>
-          <div>
-            <span>Tax</span>
-            <span>{f(C.taxCents)}</span>
-          </div>
-          <div>
-            <span>Receipt total</span>
-            <span>{f(C.receiptTotalCents)}</span>
-          </div>
-          {fees.map((e) => (
-            <div key={e.id}>
-              <span>{e.name}</span>
-              <span>{f(row[e.id].totalCents)}</span>
+                </select>
+              </div>
             </div>
-          ))}
-          <div className="g">
-            <span>Grand total</span>
-            <span>{f(C.grandTotalCents)}</span>
-          </div>
+            <ul className="owes" id="owes">
+              {!payer ? (
+                <li>
+                  <span>Choose who paid to see who owes whom</span>
+                  <span />
+                </li>
+              ) : C.settleUp.length ? (
+                C.settleUp.map((s) => (
+                  <li key={s.from}>
+                    <span>
+                      {members.find((m) => m.id === s.from).name} → {payer.name}
+                    </span>
+                    <span className="mono">{f(s.cents)}</span>
+                  </li>
+                ))
+              ) : (
+                <li>
+                  <span>Nobody owes {payer.name} anything</span>
+                  <span />
+                </li>
+              )}
+            </ul>
+            <div className="actions">
+              <button className="btn pri wide" id="copy" onClick={() => copyText(summaryText(S, C), "Copied — paste it in the group chat.")}>
+                Copy summary
+              </button>
+              <button className="btn" id="copylink" onClick={() => copyText(window.location.href.split("#")[0], "Link copied — anyone with it can see and edit this split.")}>
+                Copy link
+              </button>
+              <button
+                className="btn"
+                id="finish"
+                onClick={() => {
+                  send({ op: "mark_finished" });
+                  setMsg("Marked finished. Later changes still save, and the timeline shows them.");
+                }}
+              >
+                Mark finished
+              </button>
+              {/* ponytail: native <details> as the menu; it holds one rarely used, destructive action */}
+              <details className="more">
+                <summary className="btn" aria-label="More actions">
+                  ⋯
+                </summary>
+                <div className="menu">
+                  <button
+                    id="reset"
+                    onClick={(e) => {
+                      if (resetArmed) e.currentTarget.closest("details").open = false;
+                      onReset();
+                    }}
+                  >
+                    {resetArmed ? "Tap again to reset" : "Reset all shares"}
+                  </button>
+                </div>
+              </details>
+            </div>
+            <div className="msg" id="msg" role="status">
+              {msg}
+            </div>
+            {S.finishedAt && (
+              <div className="finished" id="finished">
+                Finished <When at={S.finishedAt} />. Changes after that are flagged in the timeline below.
+              </div>
+            )}
+            {initial.demo && <div className="link">Example: changes stay in this tab.</div>}
+            {fallback != null && <textarea id="fallback" readOnly aria-label="Copy this text" value={fallback} ref={fallbackRef} />}
+          </section>
+          <div className="mm-side">{mismatch}</div>
+        </aside>
+
+        <div className="split-main">
+          <div className="mm-main">{mismatch}</div>
+          <section className="receipt" aria-labelledby="rhead">
+            <h2 id="rhead">
+              <span>
+                {onReceipt} receipt item{onReceipt === 1 ? "" : "s"}
+                {fees.map((e) => " + " + e.name).join("")}
+              </span>
+              <span className="mono">{f(C.grandTotalCents)}</span>
+            </h2>
+            <div className="toolbar">
+              <div className="filters" role="group" aria-label="Show items">
+                {FILTERS.map(([k, label, t]) => (
+                  <button key={k} className="filter" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                    {label} <span className="mono">{S.items.filter(t).length}</span>
+                  </button>
+                ))}
+              </div>
+              <label className="search">
+                <span className="sr">Search items</span>
+                <input type="search" placeholder="Search items" value={query} onChange={(e) => setQuery(e.target.value)} />
+              </label>
+            </div>
+            <div className="quick" role="group" aria-label="Quick assign">
+              <span>{assignee ? `Assigning ${assignee.name}: tap item names.` : "Quick assign: pick someone, then tap item names."}</span>
+              {members.map((m) => (
+                <button key={m.id} className="pill" style={{ "--c": m.color }} aria-pressed={assignId === m.id} onClick={() => pickAssignee(m)}>
+                  {m.name}
+                </button>
+              ))}
+              {assignee && (
+                <button className="tool" onClick={() => setAssignId(null)}>
+                  Done
+                </button>
+              )}
+            </div>
+            <ul className="items" id="items">
+              {shown.map((i) => (
+                <ItemRow
+                  key={i.id}
+                  item={i}
+                  row={row[i.id]}
+                  members={members}
+                  initials={initials}
+                  tag={tags[i.id]}
+                  format={f}
+                  assignee={assignee}
+                  flash={flash.has(i.id)}
+                  note={notes[i.id]}
+                  open={open.has(i.id)}
+                  onToggleOpen={() =>
+                    setOpen((o) => {
+                      const next = new Set(o);
+                      next.has(i.id) ? next.delete(i.id) : next.add(i.id);
+                      return next;
+                    })
+                  }
+                  send={(op) => (assignee && op.op === "set_members" && op[op.add ? "add" : "remove"][0] === assignee.id ? sendFromName(op) : send(op))}
+                />
+              ))}
+            </ul>
+            {!shown.length && (
+              <div className="empty">
+                No items match.{" "}
+                <button
+                  className="tool"
+                  onClick={() => {
+                    setFilter("all");
+                    setQuery("");
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+            <div className="foot mono" id="foot">
+              <div>
+                <span>Subtotal</span>
+                <span>{f(C.subtotalCents)}</span>
+              </div>
+              <div>
+                <span>Tax</span>
+                <span>{f(C.taxCents)}</span>
+              </div>
+              <div>
+                <span>Receipt total</span>
+                <span>{f(C.receiptTotalCents)}</span>
+              </div>
+              {fees.map((e) => (
+                <div key={e.id}>
+                  <span>{e.name}</span>
+                  <span>{f(row[e.id].totalCents)}</span>
+                </div>
+              ))}
+              <div className="g">
+                <span>Grand total</span>
+                <span>{f(C.grandTotalCents)}</span>
+              </div>
+            </div>
+          </section>
+          <p className="note" id="note">
+            {S.tax.mode === "none"
+              ? "No tax on this receipt."
+              : `Tax is ${S.tax.mode === "rate" ? `${S.tax.ratePercent}%` : "the printed amount, spread"} over taxable items by their price ${
+                  S.tax.basis === "post_discount" ? "after" : "before"
+                } coupons, and stays with each taxable item.`}{" "}
+            Per-person amounts are rounded so they always add up to the exact total. Anyone with the link can see and edit this split; it updates live.
+          </p>
+          <Timeline history={S.history ?? []} />
         </div>
-      </section>
-      <p className="note" id="note">
-        {S.tax.mode === "none"
-          ? "No tax on this receipt."
-          : `Tax is ${S.tax.mode === "rate" ? `${S.tax.ratePercent}%` : "the printed amount, spread"} over taxable items by their price ${
-              S.tax.basis === "post_discount" ? "after" : "before"
-            } coupons, and stays with each taxable item.`}{" "}
-        Per-person amounts are rounded so they always add up to the exact total. Anyone with the link can see and edit this split; it updates live.
-      </p>
-      <Timeline history={S.history ?? []} />
       </div>
+
+      <div className="assign-bar">
+        {assignee && <div className="hint">Assigning {assignee.name}: tap items to add or remove</div>}
+        <div className="row">
+          <div className="who" role="group" aria-label="Quick assign">
+          {members.map((m) => (
+            <button
+              key={m.id}
+              className="circle"
+              style={{ "--c": m.color }}
+              aria-pressed={assignId === m.id}
+              aria-label={`Quick assign ${m.name}`}
+              onClick={() => pickAssignee(m)}
+            >
+              {initials[m.id]}
+            </button>
+          ))}
+          </div>
+          <button className="btn pri" ref={sheetBtnRef} onClick={() => setSheet(true)}>
+            Settle up
+          </button>
+        </div>
+      </div>
+      <div className="sync" id="sync" role="status">
+        {status}
       </div>
     </div>
   );
 }
 
-// Stored in UTC, shown in the viewer's local time. The server doesn't know the viewer's zone (and
-// suppressHydrationWarning would keep its text), so the first render says UTC explicitly and the
-// browser swaps in local time after hydration.
-function When({ at }) {
-  const iso = new Date(at).toISOString();
-  const utc = `${iso.replace("T", " ").slice(0, 16)} UTC`;
-  const [local, setLocal] = useState(null);
-  useEffect(() => setLocal(new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })), [iso]);
+// Subtotal or total off from the printed receipt: one headline, one fix. Only an amount the items are
+// short by can be fixed with an item (prices can't be negative), so "over" offers the details only.
+function MismatchCard({ warns, receipt, payer, format: f, send }) {
+  const [details, setDetails] = useState(false);
+  if (!warns.length) return null;
+  const sub = warns.find((c) => c.code === "subtotal_mismatch");
+  const mm = sub ?? warns.find((c) => c.code === "total_mismatch");
+  const off = mm ? mm.actualCents - mm.expectedCents : 0;
+  const canFix = off < 0 && (mm === sub || receipt?.subtotalCents == null);
   return (
-    <time dateTime={iso} title={utc}>
-      {local ?? utc}
-    </time>
-  );
-}
-
-const VIA = { web: "on this page", mcp: "by an agent (MCP)", api: "through the API" };
-const SHOW = 20;
-
-// Newest first. Entries after the latest "Marked finished" are flagged so late edits stand out.
-function Timeline({ history }) {
-  const [all, setAll] = useState(false);
-  if (!history.length) return null;
-  const lastFinish = history.findLastIndex((e) => e.changes.includes("Marked finished"));
-  const rows = history.map((e, k) => ({ ...e, after: lastFinish >= 0 && k > lastFinish, finish: k === lastFinish })).reverse();
-  const shown = all ? rows : rows.slice(0, SHOW);
-  return (
-    <section className="timeline" aria-labelledby="thead">
-      <h2 id="thead">Timeline</h2>
-      <ol id="timeline">
-        {shown.map((e) => (
-          <li key={e.version} className={e.after ? "after" : e.finish ? "fin" : undefined}>
-            <div className="when">
-              <When at={e.at} /> · {VIA[e.via] ?? e.via} · v{e.version}
-              {e.after && <span className="tag">after finish</span>}
-            </div>
-            <ul>
-              {e.changes.map((c, j) => (
-                <li key={j}>{c}</li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
-      {rows.length > SHOW && (
-        <button className="tool" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${rows.length}`}
+    <div className="mismatch" id="banner" role="alert">
+      <strong>{mm ? `${f(Math.abs(off))} ${off > 0 ? "over" : "under"} the printed receipt` : "Doesn't match the printed receipt"}</strong>
+      <p>
+        {mm
+          ? `Items ${mm === sub ? "add to" : "plus tax come to"} ${f(mm.actualCents)}, receipt says ${f(mm.expectedCents)}. ${
+              off > 0 ? "Likely a duplicated line or a missed coupon." : "Likely a missing line or a misread price."
+            }`
+          : warns[0].message}
+      </p>
+      <div className="mm-actions">
+        {canFix && (
+          <button
+            className="btn"
+            onClick={() =>
+              send({
+                op: "add_item",
+                item: { name: "Receipt adjustment", priceCents: -off, taxable: false, ...(payer && { shares: { [payer.id]: 1 } }) },
+              })
+            }
+          >
+            Add +{f(-off)} adjustment
+          </button>
+        )}
+        <button className="tool" aria-expanded={details} onClick={() => setDetails(!details)}>
+          Details
         </button>
+      </div>
+      {details && (
+        <ul>
+          {warns.map((w) => (
+            <li key={w.code}>{w.message}</li>
+          ))}
+        </ul>
       )}
-    </section>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import { buildSplit } from "@/lib/patch";
 import { computeSplit, formatMoney } from "@/lib/calc";
 import fixture from "@/fixtures/costco-2026-12-06.json";
 import SplitClient from "@/components/SplitClient";
+import "./split.css";
 
 // /s/demo: the Costco fixture, built fresh per request and never saved. Real ids are 16 characters, so "demo" can't collide.
 function demoView() {
