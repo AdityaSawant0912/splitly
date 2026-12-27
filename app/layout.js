@@ -9,9 +9,12 @@ const mono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--
 const description = `Split a receipt between people, exact to the cent. AI agents: read /llms.txt or connect the MCP server at ${MCP_URL}.`;
 
 export const metadata = {
+  metadataBase: new URL(APP_URL),
+  alternates: { canonical: "./" },
   title: "Splitly",
   description,
-  openGraph: { title: "Splitly", description },
+  openGraph: { type: "website", siteName: "Splitly", url: "./", title: "Splitly", description },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }) {
